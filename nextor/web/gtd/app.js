@@ -16,6 +16,8 @@ const estado = {
   paleta: 'azul',
   configCompleta: null,
   pomodoroTimer: null,
+  pomodoro: null,
+  visaoAtual: null,
   passoWizard: 1
 };
 
@@ -151,13 +153,8 @@ function configurarEventosNavegacao() {
     });
   });
 
-  // Seletor de Metodo na aba Visao (#45)
-  document.querySelectorAll('#seletor-metodos .tab-metodo').forEach((tab) => {
-    tab.addEventListener('click', async () => {
-      const slug = tab.getAttribute('data-metodo');
-      await trocarMetodoAtivo(slug);
-    });
-  });
+  // Seletor de Metodo na aba Visao (#45): abas montadas em renderizarSeletoresMetodo()
+  renderizarSeletoresMetodo();
 }
 
 function mudarAba(idAba) {
@@ -247,6 +244,7 @@ function configurarEventosAcoes() {
   });
 
   document.getElementById('btn-salvar-tudo-config').addEventListener('click', salvarConfiguracoesTela);
+  document.getElementById('config-select-metodo').addEventListener('change', atualizarDescricaoMetodo);
   document.getElementById('btn-disparar-teste-notificacao').addEventListener('click', dispararTesteNotificacao);
   document.getElementById('btn-ativar-push').addEventListener('click', ativarPushNoAparelho);
   document.getElementById('btn-abrir-wizard').addEventListener('click', abrirWizard);
@@ -265,10 +263,12 @@ async function carregarConfiguracoesServidor() {
     if (cfg.paleta) estado.paleta = cfg.paleta;
     aplicarTemaEPaleta();
 
-    // Atualiza tabs do metodo
-    document.querySelectorAll('#seletor-metodos .tab-metodo').forEach((tab) => {
-      tab.classList.toggle('ativa', tab.getAttribute('data-metodo') === estado.metodoAtivo);
-    });
+    // Abas e selects do metodo vem do registro do servidor
+    renderizarSeletoresMetodo();
+
+    // Pomodoro e opcional e funciona por cima de qualquer metodo
+    const barraPomo = document.getElementById('barra-pomodoro');
+    if (barraPomo) barraPomo.classList.toggle('oculto', cfg.pomodoro_ativo === false);
 
     // Se primeira vez, abre wizard automaticamente
     if (cfg.wizard_concluido === false) {
@@ -282,9 +282,12 @@ function preencherTelaConfig() {
   const cfg = estado.configCompleta.config || {};
 
   document.getElementById('config-select-metodo').value = cfg.metodo_ativo || 'gtd';
+  atualizarDescricaoMetodo();
   document.getElementById('config-wip-limite').value = cfg.kanban_wip_limite || 3;
+  document.getElementById('config-pomodoro-ativo').checked = cfg.pomodoro_ativo !== false;
+  document.getElementById('config-pomodoro-minutos').value = cfg.pomodoro_duracao_min || 25;
   const rotina = Array.isArray(cfg.rotina) ? cfg.rotina : [];
-  document.getElementById('config-rotina').value = rotina.map((b) => `- `).join('\n');
+  document.getElementById('config-rotina').value = rotina.map((b) => `${b.inicio}-${b.fim} ${b.contexto}`).join('\n');
 
   const sil = cfg.horario_silencio || {};
   document.getElementById('config-silencio-ativo').checked = sil.ativo !== false;
@@ -313,8 +316,7 @@ function preencherTelaConfig() {
     `;
     listaCanais.appendChild(div);
   });
-
-  preencherMatrizEventos(cfg, canais);
+  preencherEventosNotificacao(cfg, canais);
 
   // Lista integracoes
   const listaInt = document.getElementById('lista-integracoes-config');
@@ -359,24 +361,124 @@ function preencherTelaConfig() {
   const inputRepos = document.getElementById('config-github-repos');
   if (inputRepos) inputRepos.value = (sinc.github_repos || []).join(', ');
 
-  // Lista agentes
+  // Lista agentes, com as skills de que cada um depende
   const listaAgentes = document.getElementById('lista-agentes-config');
   listaAgentes.innerHTML = '';
   const agentes = estado.configCompleta.agentes || [];
+  const nomesSkills = {};
+  (estado.configCompleta.skills || []).forEach((s) => { nomesSkills[s.id] = s.nome; });
   agentes.forEach((ag) => {
-    const div = document.createElement('div');
-    div.className = 'linha-config';
-    div.innerHTML = `
-      <div>
-        <strong>${escaparHtml(ag.nome)}</strong>
-        <p class="linha-config-descricao">${escaparHtml(ag.descricao)}</p>
-      </div>
-      <label class="toggle-switch">
-        <input type="checkbox" class="chk-agente" data-id="${ag.id}" ${ag.ativo ? 'checked' : ''}>
-        <span class="toggle-slider"></span>
-      </label>
-    `;
-    listaAgentes.appendChild(div);
+    const usa = (ag.skills || []).map((s) => nomesSkills[s] || s).join(', ');
+    let aviso = '';
+    if (ag.ativo && ag.efetivo === false) aviso = 'Pausado: ligue as skills que ele usa';
+    listaAgentes.appendChild(criarLinhaToggle({
+      titulo: ag.nome,
+      descricao: ag.descricao,
+      detalhe: usa ? `Usa: ${usa}` : '',
+      aviso: aviso,
+      classe: 'chk-agente',
+      atributo: 'data-id',
+      valor: ag.id,
+      marcado: ag.ativo
+    }));
+  });
+
+  // Skills
+  const listaSkills = document.getElementById('lista-skills-config');
+  listaSkills.innerHTML = '';
+  (estado.configCompleta.skills || []).forEach((sk) => {
+    const qtd = (sk.ferramentas || []).length;
+    listaSkills.appendChild(criarLinhaToggle({
+      titulo: sk.nome,
+      descricao: sk.descricao,
+      detalhe: qtd ? `${qtd} ferramenta(s) MCP` : '',
+      classe: 'chk-skill',
+      atributo: 'data-id',
+      valor: sk.id,
+      marcado: sk.ativo
+    }));
+  });
+
+  // Ferramentas MCP agrupadas pela skill
+  const listaMcp = document.getElementById('lista-mcp-config');
+  listaMcp.innerHTML = '';
+  const ferramentas = estado.configCompleta.mcp_ferramentas || [];
+  (estado.configCompleta.skills || []).forEach((sk) => {
+    const doGrupo = ferramentas.filter((f) => f.skill === sk.id);
+    if (!doGrupo.length) return;
+    const titulo = document.createElement('p');
+    titulo.className = 'grupo-config-titulo';
+    titulo.textContent = sk.nome;
+    listaMcp.appendChild(titulo);
+    doGrupo.forEach((f) => {
+      listaMcp.appendChild(criarLinhaToggle({
+        titulo: f.nome,
+        descricao: f.descricao,
+        aviso: sk.ativo ? '' : 'Skill desligada: nao sera exposta',
+        classe: 'chk-mcp',
+        atributo: 'data-nome',
+        valor: f.nome,
+        marcado: f.ativo
+      }));
+    });
+  });
+}
+
+// Mostra o que o metodo escolhido faz, com a descricao que vem do registro de metodos.
+function atualizarDescricaoMetodo() {
+  const slug = document.getElementById('config-select-metodo').value;
+  const metodo = ((estado.configCompleta || {}).metodos || []).find((m) => m.slug === slug);
+  document.getElementById('config-metodo-desc').textContent = metodo ? metodo.descricao : '';
+}
+
+// Linha com titulo, descricao do que o item faz e um interruptor.
+function criarLinhaToggle(op) {
+  const div = document.createElement('div');
+  div.className = 'linha-config';
+  const detalhe = op.detalhe ? `<p class="linha-config-descricao">${escaparHtml(op.detalhe)}</p>` : '';
+  const aviso = op.aviso ? `<span class="badge alerta">${escaparHtml(op.aviso)}</span>` : '';
+  const rotulo = escaparHtml(op.titulo || op.valor);
+  div.innerHTML = `
+    <div class="linha-config-texto">
+      <strong>${rotulo}</strong>
+      <p class="linha-config-descricao">${escaparHtml(op.descricao || '')}</p>
+      ${detalhe}
+      ${aviso}
+    </div>
+    <label class="toggle-switch">
+      <input type="checkbox" class="${op.classe}" ${op.atributo}="${escaparHtml(op.valor)}" aria-label="${rotulo}" ${op.marcado ? 'checked' : ''}>
+      <span class="toggle-slider"></span>
+    </label>
+  `;
+  return div;
+}
+
+const ROTULOS_EVENTOS = {
+  lembrete: 'Lembretes',
+  agenda_do_dia: 'Agenda do dia',
+  tarefa_atrasada: 'Tarefa atrasada',
+  pr_para_revisar: 'PR para revisar',
+  pomodoro_fim: 'Fim do pomodoro',
+  reuniao_lembrete: 'Reuniao chegando',
+  reuniao_inicio: 'Reuniao comecando'
+};
+
+// Matriz evento x canal: cada evento lista os canais como chips marcaveis.
+function preencherEventosNotificacao(cfg, canais) {
+  const lista = document.getElementById('lista-eventos-config');
+  lista.innerHTML = '';
+  const mapa = cfg.eventos_notificacao || {};
+  (estado.configCompleta.eventos || []).forEach((ev) => {
+    const marcados = new Set(mapa[ev] || []);
+    const bloco = document.createElement('div');
+    bloco.className = 'linha-evento';
+    const chips = canais.map((cn) => `
+      <label class="chip-canal">
+        <input type="checkbox" class="chk-evento" data-evento="${escaparHtml(ev)}" data-slug="${escaparHtml(cn.slug)}" ${marcados.has(cn.slug) ? 'checked' : ''}>
+        <span>${escaparHtml(cn.nome)}</span>
+      </label>`).join('');
+    bloco.innerHTML = `<strong>${escaparHtml(ROTULOS_EVENTOS[ev] || ev)}</strong><div class="chips-canais">${chips}</div>`;
+    lista.appendChild(bloco);
   });
 }
 
@@ -418,21 +520,42 @@ async function salvarConfiguracoesTela() {
     agentes[chk.getAttribute('data-id')] = chk.checked;
   });
 
+  const skills = {};
+  document.querySelectorAll('.chk-skill').forEach((chk) => {
+    skills[chk.getAttribute('data-id')] = chk.checked;
+  });
+
+  const mcpFerramentas = {};
+  document.querySelectorAll('.chk-mcp').forEach((chk) => {
+    mcpFerramentas[chk.getAttribute('data-nome')] = chk.checked;
+  });
+
+  const eventosNotificacao = {};
+  document.querySelectorAll('.chk-evento').forEach((chk) => {
+    const ev = chk.getAttribute('data-evento');
+    if (!eventosNotificacao[ev]) eventosNotificacao[ev] = [];
+    if (chk.checked) eventosNotificacao[ev].push(chk.getAttribute('data-slug'));
+  });
+
   const payload = {
     metodo_ativo: metodo,
     tema: estado.tema,
     paleta: estado.paleta,
     kanban_wip_limite: wip,
+    pomodoro_ativo: document.getElementById('config-pomodoro-ativo').checked,
+    pomodoro_duracao_min: parseInt(document.getElementById('config-pomodoro-minutos').value, 10) || 25,
     horario_silencio: {
       ativo: silAtivo,
       inicio: silInicio,
       fim: silFim
     },
     canais_ativos: canaisAtivos,
-    eventos_notificacao: coletarMatrizEventos(),
+    eventos_notificacao: eventosNotificacao,
     integracoes: integracoes,
     sincronizacao: sincronizacao,
     agentes: agentes,
+    skills: skills,
+    mcp_ferramentas: mcpFerramentas,
     rotina: document.getElementById('config-rotina').value.trim()
   };
 
@@ -445,44 +568,8 @@ async function salvarConfiguracoesTela() {
 }
 
 // -------------------------------------------------------------
-// Eventos por canal e Web Push (#46)
+// Web Push (#46)
 // -------------------------------------------------------------
-const ROTULOS_EVENTOS = {
-  lembrete: 'Lembretes',
-  agenda_do_dia: 'Agenda do dia',
-  tarefa_atrasada: 'Tarefas atrasadas',
-  pr_para_revisar: 'PR para revisar',
-  pomodoro_fim: 'Fim do pomodoro',
-  reuniao_lembrete: 'Lembrete de reuniao',
-  reuniao_inicio: 'Inicio de reuniao'
-};
-
-function preencherMatrizEventos(cfg, canais) {
-  const tabela = document.getElementById('matriz-eventos-config');
-  if (!tabela) return;
-  const eventos = (estado.configCompleta && estado.configCompleta.eventos_notificacao) || Object.keys(ROTULOS_EVENTOS);
-  const mapa = cfg.eventos_notificacao || {};
-  const cabecalho = canais.map((cn) => `<th scope="col">${escaparHtml(cn.nome)}</th>`).join('');
-  const linhas = eventos.map((ev) => {
-    const marcados = new Set(mapa[ev] || []);
-    const celulas = canais.map((cn) => `
-      <td><input type="checkbox" class="chk-evento" data-evento="${escaparHtml(ev)}" data-slug="${escaparHtml(cn.slug)}"
-        aria-label="${escaparHtml((ROTULOS_EVENTOS[ev] || ev) + ' por ' + cn.nome)}" ${marcados.has(cn.slug) ? 'checked' : ''}></td>`).join('');
-    return `<tr><th scope="row">${escaparHtml(ROTULOS_EVENTOS[ev] || ev)}</th>${celulas}</tr>`;
-  }).join('');
-  tabela.innerHTML = `<thead><tr><th scope="col">Evento</th>${cabecalho}</tr></thead><tbody>${linhas}</tbody>`;
-}
-
-function coletarMatrizEventos() {
-  const mapa = {};
-  document.querySelectorAll('.chk-evento').forEach((chk) => {
-    const ev = chk.getAttribute('data-evento');
-    if (!mapa[ev]) mapa[ev] = [];
-    if (chk.checked) mapa[ev].push(chk.getAttribute('data-slug'));
-  });
-  return mapa;
-}
-
 function chaveVapidParaBytes(base64) {
   const preenchimento = '='.repeat((4 - (base64.length % 4)) % 4);
   const b64 = (base64 + preenchimento).replace(/-/g, '+').replace(/_/g, '/');
@@ -543,6 +630,55 @@ async function dispararTesteNotificacao() {
 // -------------------------------------------------------------
 // Metodos Intercambiaveis (#45)
 // -------------------------------------------------------------
+function catalogoMetodos() {
+  const lista = (estado.configCompleta && estado.configCompleta.metodos) || [];
+  if (lista.length > 0) return lista;
+  return [
+    { slug: 'gtd', nome: 'GTD (Getting Things Done)' },
+    { slug: 'kanban', nome: 'Kanban Pessoal' },
+    { slug: 'eisenhower', nome: 'Matriz de Eisenhower' },
+    { slug: 'para', nome: 'P.A.R.A. (Tiago Forte)' }
+  ];
+}
+
+// Monta abas e selects a partir do registro de metodos do servidor: um metodo novo
+// registrado no backend aparece aqui sem mudar o painel.
+function renderizarSeletoresMetodo() {
+  const metodos = catalogoMetodos();
+  const barra = document.getElementById('seletor-metodos');
+  if (barra) {
+    barra.innerHTML = '';
+    metodos.forEach((m) => {
+      const tab = document.createElement('button');
+      tab.className = 'tab-metodo';
+      tab.setAttribute('data-metodo', m.slug);
+      tab.textContent = rotuloCurtoMetodo(m);
+      tab.classList.toggle('ativa', m.slug === estado.metodoAtivo);
+      tab.addEventListener('click', () => trocarMetodoAtivo(m.slug));
+      barra.appendChild(tab);
+    });
+  }
+  ['config-select-metodo', 'wizard-metodo'].forEach((idSel) => {
+    const sel = document.getElementById(idSel);
+    if (!sel) return;
+    sel.innerHTML = '';
+    metodos.forEach((m) => {
+      const opt = document.createElement('option');
+      opt.value = m.slug;
+      opt.textContent = m.nome || m.slug;
+      sel.appendChild(opt);
+    });
+    sel.value = estado.metodoAtivo;
+  });
+}
+
+function rotuloCurtoMetodo(m) {
+  const curtos = { gtd: 'GTD', kanban: 'Kanban', eisenhower: 'Eisenhower', para: 'P.A.R.A.' };
+  if (curtos[m.slug]) return curtos[m.slug];
+  const nome = m.nome || m.slug;
+  return nome.split('(')[0].trim();
+}
+
 async function trocarMetodoAtivo(slug) {
   estado.metodoAtivo = slug;
   document.querySelectorAll('#seletor-metodos .tab-metodo').forEach((tab) => {
@@ -596,6 +732,13 @@ async function carregarVisaoMetodo() {
 
     // 2. Carrega visao especifica do metodo ativo via /gtd/visao
     const visaoRes = await api(`/gtd/visao?metodo=${encodeURIComponent(estado.metodoAtivo)}`);
+    if (visaoRes.ok === false) {
+      // Metodo salvo nao existe mais no registro: volta ao padrao sem perder itens.
+      estado.metodoAtivo = 'gtd';
+      renderizarSeletoresMetodo();
+      renderizarVisaoMetodo(await api('/gtd/visao?metodo=gtd'));
+      return;
+    }
     renderizarVisaoMetodo(visaoRes);
   } catch (err) {}
 }
@@ -607,31 +750,81 @@ function renderizarVisaoMetodo(dadosVisao) {
   const colunas = dadosVisao.colunas || [];
   const itensPorCol = dadosVisao.itens_por_coluna || {};
   const metodo = dadosVisao.metodo;
+  estado.visaoAtual = dadosVisao;
 
-  // Atualiza texto explicativo do metodo
+  // Texto explicativo vem do proprio metodo
   const descEl = document.getElementById('metodo-descricao-ativa');
   if (descEl) {
-    const mapaNomes = {
-      gtd: 'Fluxo classico: Caixa de Entrada, Proximas Acoes, Aguardando e Algum Dia.',
-      kanban: `Fluxo visual continuo. A Fazer, Fazendo (Limite WIP: ${dadosVisao.limite_wip || 3}) e Feito.`,
-      eisenhower: 'Matriz de Urgente vs Importante em 4 quadrantes para priorizacao rapida.',
-      para: 'Projetos (metas), Areas (responsabilidades), Recursos (estudos) e Arquivos.'
-    };
-    descEl.textContent = mapaNomes[metodo] || dadosVisao.metodo_nome || '';
+    descEl.textContent = dadosVisao.metodo_descricao || dadosVisao.metodo_nome || '';
   }
 
   if (metodo === 'kanban') {
-    renderizarKanban(container, colunas, itensPorCol, dadosVisao.limite_wip || 3);
+    renderizarKanban(container, colunas, itensPorCol, dadosVisao.limite_wip || 3, dadosVisao.coluna_concluida);
   } else if (metodo === 'eisenhower') {
-    renderizarEisenhower(container, colunas, itensPorCol);
-  } else if (metodo === 'para') {
-    renderizarPARA(container, colunas, itensPorCol);
+    renderizarEisenhower(container, colunas, itensPorCol, dadosVisao.coluna_concluida);
+  } else if (metodo === 'gtd') {
+    renderizarGTD(container, colunas, itensPorCol, dadosVisao);
   } else {
-    renderizarGTD(container, colunas, itensPorCol);
+    // PARA e qualquer metodo novo usam a visao generica por colunas
+    renderizarColunasGenerico(container, colunas, itensPorCol, dadosVisao.coluna_concluida);
   }
 }
 
-function renderizarKanban(container, colunas, itensPorCol, limiteWip) {
+// Cartao de item comum a todas as visoes: titulo, contexto, prazo, pomodoros,
+// seletor "Mover para" com as colunas do metodo e botao de concluir.
+function criarCardItem(it, colunas, colunaAtual, colunaConcluida) {
+  const card = document.createElement('div');
+  card.className = 'item-card';
+  const pomos = (it.metadados && it.metadados.pomodoros_concluidos) || 0;
+  const opcoes = colunas.map((c) => (
+    `<option value="${escaparHtml(c.id)}" ${c.id === colunaAtual ? 'selected' : ''}>${escaparHtml(c.titulo)}</option>`
+  )).join('');
+  const podeConcluir = colunaConcluida && colunaAtual !== colunaConcluida;
+  card.innerHTML = `
+    <div class="item-info">
+      <div class="item-titulo">${escaparHtml(it.titulo)}</div>
+      <div class="item-meta">
+        <span class="tag-contexto">${escaparHtml(it.contexto)}</span>
+        ${it.prazo ? `<span class="tag-prazo">Prazo: ${escaparHtml(it.prazo)}</span>` : ''}
+        ${pomos ? `<span class="tag-prazo">${pomos} pomodoro(s)</span>` : ''}
+      </div>
+    </div>
+    <div class="item-botoes">
+      <select class="select-padrao sel-mover" aria-label="Mover para">${opcoes}</select>
+      ${podeConcluir ? '<button class="btn-secundario btn-concluir">Feito</button>' : ''}
+    </div>
+  `;
+  card.querySelector('.sel-mover').addEventListener('change', (ev) => moverItem(it.id, ev.target.value));
+  const btn = card.querySelector('.btn-concluir');
+  if (btn) btn.addEventListener('click', () => moverItem(it.id, colunaConcluida));
+  return card;
+}
+
+function preencherItens(sub, itens, colunas, colunaAtual, colunaConcluida, textoVazio) {
+  if (itens.length === 0) {
+    sub.innerHTML = `<p class="ajuda-texto">${escaparHtml(textoVazio)}</p>`;
+    return;
+  }
+  itens.forEach((it) => sub.appendChild(criarCardItem(it, colunas, colunaAtual, colunaConcluida)));
+}
+
+async function moverItem(id, coluna) {
+  try {
+    const res = await api('/gtd/visao/mover', 'POST', {
+      item_id: id,
+      coluna: coluna,
+      metodo: estado.metodoAtivo
+    });
+    if (res.ok === false) {
+      mostrarToast(res.erro || 'Movimento recusado');
+    } else {
+      mostrarToast('Item movido');
+    }
+  } catch (err) {}
+  carregarVisaoMetodo();
+}
+
+function renderizarKanban(container, colunas, itensPorCol, limiteWip, colunaConcluida) {
   const board = document.createElement('div');
   board.className = 'kanban-board';
 
@@ -641,80 +834,31 @@ function renderizarKanban(container, colunas, itensPorCol, limiteWip) {
     divCol.className = 'kanban-coluna';
 
     const ehFazendo = col.id === 'fazendo';
-    const badgeWip = ehFazendo ? `<span class="badge ${itens.length > limiteWip ? 'alerta' : ''}">${itens.length}/${limiteWip} WIP</span>` : `<span class="badge">${itens.length}</span>`;
+    const badgeWip = ehFazendo
+      ? `<span class="badge ${itens.length >= limiteWip ? 'alerta' : ''}">${itens.length}/${limiteWip} WIP</span>`
+      : `<span class="badge">${itens.length}</span>`;
 
     divCol.innerHTML = `
       <div class="kanban-coluna-header">
         <span>${escaparHtml(col.titulo)}</span>
         ${badgeWip}
       </div>
-      <div class="itens-container itens-kanban" id="col-kanban-${col.id}"></div>
+      <div class="itens-container itens-kanban"></div>
     `;
-
-    const subContainer = divCol.querySelector('.itens-kanban');
-    if (itens.length === 0) {
-      subContainer.innerHTML = '<p class="ajuda-texto">Vazio</p>';
-    } else {
-      itens.forEach((it) => {
-        const card = document.createElement('div');
-        card.className = 'item-card';
-        card.innerHTML = `
-          <div class="item-info">
-            <div class="item-titulo">${escaparHtml(it.titulo)}</div>
-            <div class="item-meta">
-              <span class="tag-contexto">${escaparHtml(it.contexto)}</span>
-              ${it.prazo ? `<span class="tag-prazo">Prazo: ${it.prazo}</span>` : ''}
-            </div>
-          </div>
-          <div class="item-botoes">
-            ${col.id === 'a_fazer' ? `<button class="btn-secundario btn-puxar" data-id="${it.id}">Puxar</button>` : ''}
-            ${col.id === 'fazendo' ? `<button class="btn-secundario btn-concluir" data-id="${it.id}">Feito</button>` : ''}
-          </div>
-        `;
-        const btnPuxar = card.querySelector('.btn-puxar');
-        if (btnPuxar) {
-          btnPuxar.addEventListener('click', () => moverKanban(it.id, 'fazendo'));
-        }
-        const btnConcluir = card.querySelector('.btn-concluir');
-        if (btnConcluir) {
-          btnConcluir.addEventListener('click', () => concluirItem(it.id));
-        }
-        subContainer.appendChild(card);
-      });
-    }
-
+    preencherItens(divCol.querySelector('.itens-kanban'), itens, colunas, col.id, colunaConcluida, 'Vazio');
     board.appendChild(divCol);
   });
 
   container.appendChild(board);
 }
 
-async function moverKanban(id, coluna) {
-  try {
-    await api('/gtd/processar', 'POST', {
-      item_id: id,
-      novo_estado: 'proxima'
-    });
-    // Atualiza metadados
-    const res = await api('/gtd/itens');
-    const alvo = (res.itens || []).find(i => i.id === id);
-    if (alvo) {
-      alvo.metadados = alvo.metadados || {};
-      alvo.metadados.coluna_kanban = coluna;
-      alvo.metadados.em_andamento = (coluna === 'fazendo');
-      await api('/gtd/itens', 'POST', alvo);
-    }
-    carregarVisaoMetodo();
-  } catch (err) {}
-}
-
-function renderizarEisenhower(container, colunas, itensPorCol) {
+function renderizarEisenhower(container, colunas, itensPorCol, colunaConcluida) {
   const grid = document.createElement('div');
   grid.className = 'eisenhower-grid';
 
-  const classesQ = { fazer: 'q1', agendar: 'q2', delegar: 'q3', eliminar: 'q4', feito: '' };
+  const classesQ = { fazer: 'q1', agendar: 'q2', delegar: 'q3', eliminar: 'q4' };
 
-  colunas.filter(c => c.id !== 'feito').forEach((col) => {
+  colunas.filter(c => c.id !== colunaConcluida).forEach((col) => {
     const itens = itensPorCol[col.id] || [];
     const divQ = document.createElement('div');
     divQ.className = 'eisenhower-quadrante';
@@ -723,39 +867,19 @@ function renderizarEisenhower(container, colunas, itensPorCol) {
         <span>${escaparHtml(col.titulo)}</span>
         <span class="badge">${itens.length}</span>
       </div>
-      <div class="itens-container">
-        ${itens.length === 0 ? '<p class="ajuda-texto">Sem acoes neste quadrante</p>' : ''}
-      </div>
+      <div class="itens-container"></div>
     `;
-
-    const sub = divQ.querySelector('.itens-container');
-    itens.forEach((it) => {
-      const card = document.createElement('div');
-      card.className = 'item-card';
-      card.innerHTML = `
-        <div class="item-info">
-          <div class="item-titulo">${escaparHtml(it.titulo)}</div>
-          <div class="item-meta">
-            <span class="tag-contexto">${escaparHtml(it.contexto)}</span>
-          </div>
-        </div>
-        <div class="item-botoes">
-          <button class="btn-secundario btn-concluir" data-id="${it.id}">Feito</button>
-        </div>
-      `;
-      card.querySelector('.btn-concluir').addEventListener('click', () => concluirItem(it.id));
-      sub.appendChild(card);
-    });
-
+    preencherItens(divQ.querySelector('.itens-container'), itens, colunas, col.id, colunaConcluida,
+      'Sem acoes neste quadrante');
     grid.appendChild(divQ);
   });
 
   container.appendChild(grid);
 }
 
-function renderizarPARA(container, colunas, itensPorCol) {
-  const paraDiv = document.createElement('div');
-  paraDiv.className = 'para-container';
+function renderizarColunasGenerico(container, colunas, itensPorCol, colunaConcluida) {
+  const lista = document.createElement('div');
+  lista.className = 'para-container';
 
   colunas.forEach((col) => {
     const itens = itensPorCol[col.id] || [];
@@ -767,36 +891,22 @@ function renderizarPARA(container, colunas, itensPorCol) {
         <span class="badge">${itens.length}</span>
       </div>
       <p class="ajuda-texto">${escaparHtml(col.descricao)}</p>
-      <div class="itens-container" style="margin-top: 6px;">
-        ${itens.length === 0 ? '<p class="ajuda-texto">Nenhum item</p>' : ''}
-      </div>
+      <div class="itens-container" style="margin-top: 6px;"></div>
     `;
-    const sub = sec.querySelector('.itens-container');
-    itens.forEach((it) => {
-      const card = document.createElement('div');
-      card.className = 'item-card';
-      card.innerHTML = `
-        <div class="item-info">
-          <div class="item-titulo">${escaparHtml(it.titulo)}</div>
-          <div class="item-meta">
-            <span class="tag-contexto">${escaparHtml(it.contexto)}</span>
-          </div>
-        </div>
-        <div class="item-botoes">
-          <button class="btn-secundario btn-concluir" data-id="${it.id}">Feito</button>
-        </div>
-      `;
-      card.querySelector('.btn-concluir').addEventListener('click', () => concluirItem(it.id));
-      sub.appendChild(card);
-    });
-    paraDiv.appendChild(sec);
+    preencherItens(sec.querySelector('.itens-container'), itens, colunas, col.id, colunaConcluida, 'Nenhum item');
+    lista.appendChild(sec);
   });
 
-  container.appendChild(paraDiv);
+  container.appendChild(lista);
 }
 
-function renderizarGTD(container, colunas, itensPorCol) {
+function renderizarGTD(container, colunas, itensPorCol, dadosVisao) {
   const proximas = itensPorCol['proxima'] || [];
+  const revisao = dadosVisao.revisao || {};
+  const contextos = dadosVisao.contextos || {};
+  const resumoCtx = Object.keys(contextos).map((c) => `${c} (${contextos[c]})`).join(', ');
+  const semProxima = (revisao.projetos_sem_proxima_acao || []).length;
+
   const div = document.createElement('div');
   div.className = 'bloco-lista';
   div.innerHTML = `
@@ -804,32 +914,32 @@ function renderizarGTD(container, colunas, itensPorCol) {
       <h3>Proximas Acoes</h3>
       <span class="badge">${proximas.length}</span>
     </div>
-    <div class="itens-container">
-      ${proximas.length === 0 ? '<p class="ajuda-texto">Nenhuma proxima acao pendente.</p>' : ''}
-    </div>
+    <p class="ajuda-texto">${resumoCtx ? `Por contexto: ${escaparHtml(resumoCtx)}` : ''}</p>
+    <p class="ajuda-texto">Inbox para processar: ${revisao.inbox_para_processar || 0}.
+      Aguardando: ${revisao.aguardando || 0}. Projetos sem proxima acao: ${semProxima}.</p>
+    <div class="itens-container"></div>
   `;
-
-  const sub = div.querySelector('.itens-container');
-  proximas.forEach((it) => {
-    const card = document.createElement('div');
-    card.className = 'item-card';
-    card.innerHTML = `
-      <div class="item-info">
-        <div class="item-titulo">${escaparHtml(it.titulo)}</div>
-        <div class="item-meta">
-          <span class="tag-contexto">${escaparHtml(it.contexto)}</span>
-          ${it.prazo ? `<span class="tag-prazo">Prazo: ${it.prazo}</span>` : ''}
-        </div>
-      </div>
-      <div class="item-botoes">
-        <button class="btn-secundario btn-concluir" data-id="${it.id}">Feito</button>
-      </div>
-    `;
-    card.querySelector('.btn-concluir').addEventListener('click', () => concluirItem(it.id));
-    sub.appendChild(card);
-  });
-
+  preencherItens(div.querySelector('.itens-container'), proximas, colunas, 'proxima',
+    dadosVisao.coluna_concluida, 'Nenhuma proxima acao pendente.');
   container.appendChild(div);
+
+  // Demais listas do GTD (aguardando, algum dia) para mover entre elas
+  ['aguardando', 'algum_dia'].forEach((idCol) => {
+    const col = colunas.find((c) => c.id === idCol);
+    const itens = itensPorCol[idCol] || [];
+    if (!col || itens.length === 0) return;
+    const sec = document.createElement('div');
+    sec.className = 'bloco-lista';
+    sec.innerHTML = `
+      <div class="lista-cabecalho">
+        <h3>${escaparHtml(col.titulo)}</h3>
+        <span class="badge">${itens.length}</span>
+      </div>
+      <div class="itens-container"></div>
+    `;
+    preencherItens(sec.querySelector('.itens-container'), itens, colunas, idCol, dadosVisao.coluna_concluida, '');
+    container.appendChild(sec);
+  });
 }
 
 // -------------------------------------------------------------
@@ -949,8 +1059,15 @@ async function carregarRevisao() {
 function configurarEventosPomodoro() {
   document.getElementById('btn-pomo-start').addEventListener('click', async () => {
     try {
-      await api('/gtd/pomodoro/iniciar', 'POST', { duracao_min: 25 });
-      iniciarContadorLocal(25 * 60);
+      // Pausado: retoma de onde parou. Senao inicia com a duracao dos ajustes.
+      const acao = (estado.pomodoro && estado.pomodoro.ativo && estado.pomodoro.pausado) ? 'retomar' : 'iniciar';
+      const res = await api(`/gtd/pomodoro/${acao}`, 'POST', {});
+      if (res.ok === false) {
+        mostrarToast(res.erro || 'Pomodoro indisponivel');
+        return;
+      }
+      atualizarDisplayPomodoro(res);
+      iniciarContadorLocal(res.segundos_restantes || 0);
     } catch (err) {}
   });
 
@@ -1007,6 +1124,7 @@ function pararContadorLocal() {
 }
 
 function atualizarDisplayPomodoro(res) {
+  estado.pomodoro = res;
   document.getElementById('pomo-tempo').textContent = res.tempo_formatado || '25:00';
   document.getElementById('pomo-modo-label').textContent = res.modo === 'foco' ? 'Foco' : 'Descanso';
   document.getElementById('pomo-ciclos').textContent = `${res.ciclos_concluidos || 0} ciclos`;
@@ -1021,13 +1139,53 @@ function configurarEventosWizard() {
   document.getElementById('btn-wizard-voltar-2').addEventListener('click', () => mudarPassoWizard(1));
   document.getElementById('btn-wizard-avancar-2').addEventListener('click', () => mudarPassoWizard(3));
   document.getElementById('btn-wizard-voltar-3').addEventListener('click', () => mudarPassoWizard(2));
+  document.getElementById('btn-wizard-avancar-3').addEventListener('click', () => mudarPassoWizard(4));
+  document.getElementById('btn-wizard-voltar-4').addEventListener('click', () => mudarPassoWizard(3));
   document.getElementById('btn-wizard-concluir').addEventListener('click', concluirWizard);
 }
 
 function abrirWizard() {
   estado.passoWizard = 1;
+  preencherWizardOpcoes();
   mudarPassoWizard(1);
   document.getElementById('modal-wizard').classList.remove('oculto');
+}
+
+// Passo 4 do assistente: integracoes e agentes vindos do servidor, ja com o que cada um faz.
+function preencherWizardOpcoes() {
+  const completa = estado.configCompleta || {};
+  const cfg = completa.config || {};
+  if (cfg.metodo_ativo) document.getElementById('wizard-metodo').value = cfg.metodo_ativo;
+  if (cfg.tema) document.getElementById('wizard-tema').value = cfg.tema;
+  if (cfg.paleta) document.getElementById('wizard-paleta').value = cfg.paleta;
+
+  const listaInt = document.getElementById('wizard-lista-integracoes');
+  listaInt.innerHTML = '';
+  const integracoes = completa.integracoes || {};
+  Object.keys(integracoes).forEach((chave) => {
+    const it = integracoes[chave];
+    listaInt.appendChild(criarLinhaToggle({
+      titulo: chave.toUpperCase(),
+      descricao: it.descricao,
+      classe: 'chk-wizard-integracao',
+      atributo: 'data-chave',
+      valor: chave,
+      marcado: it.ativo
+    }));
+  });
+
+  const listaAg = document.getElementById('wizard-lista-agentes');
+  listaAg.innerHTML = '';
+  (completa.agentes || []).forEach((ag) => {
+    listaAg.appendChild(criarLinhaToggle({
+      titulo: ag.nome,
+      descricao: ag.descricao,
+      classe: 'chk-wizard-agente',
+      atributo: 'data-id',
+      valor: ag.id,
+      marcado: ag.ativo
+    }));
+  });
 }
 
 function fecharWizard() {
@@ -1056,12 +1214,29 @@ async function concluirWizard() {
   estado.paleta = paleta;
   aplicarTemaEPaleta();
 
+  const integracoes = {};
+  document.querySelectorAll('.chk-wizard-integracao').forEach((chk) => {
+    integracoes[chk.getAttribute('data-chave')] = chk.checked;
+  });
+  const agentes = {};
+  document.querySelectorAll('.chk-wizard-agente').forEach((chk) => {
+    agentes[chk.getAttribute('data-id')] = chk.checked;
+  });
+  // O canal escolhido passa a receber todos os eventos; a matriz fina fica em Ajustes.
+  const eventosNotificacao = {};
+  ((estado.configCompleta || {}).eventos || []).forEach((ev) => {
+    eventosNotificacao[ev] = [canal];
+  });
+
   try {
     await api('/gtd/config', 'PUT', {
       metodo_ativo: metodo,
       tema: tema,
       paleta: paleta,
       canais_ativos: [canal],
+      eventos_notificacao: eventosNotificacao,
+      integracoes: integracoes,
+      agentes: agentes,
       wizard_concluido: true
     });
     mostrarToast('Assistente inicial concluido!');

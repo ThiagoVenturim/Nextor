@@ -108,6 +108,7 @@ na URL e recusado.
 | `GET /gtd/revisao` | revisao semanal |
 | `GET/POST /gtd/projetos` | lista e cria projetos |
 | `GET/PUT /gtd/config` | ajustes do painel, inclusive `rotina` |
+| `GET /gtd/metodos`, `GET /gtd/visao`, `POST /gtd/visao/mover` | metodos intercambiaveis (veja `docs/METODOS_PRODUTIVIDADE.md`) |
 | `GET/POST /gtd/leituras?estado=&tipo=` | lista e cadastra livros e artigos |
 | `POST /gtd/leituras/<id>/progresso` | soma paginas lidas (`{"paginas": 12}`) ao item e a meta do dia |
 | `POST /gtd/leituras/<id>/estado` | muda o estado (`{"estado": "quero_ler"}`, `lendo` ou `lido`) |

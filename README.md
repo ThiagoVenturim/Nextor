@@ -102,6 +102,9 @@ noticias, falar) para um assistente compativel com MCP se conectar e usar.
 Num cliente MCP (ex.: Claude Desktop), aponte para esse comando (transporte stdio),
 com `cwd` na pasta do projeto.
 
+Quais ferramentas o servidor expoe e escolhido na aba Ajustes do painel `/gtd`
+(skills, ferramentas MCP e agentes; veja `docs/AGENTES_GTD.md`).
+
 Endpoints (POST, com `?token=...` ou `Authorization: Bearer ...`):
 - `/v1/assistente` ponto de entrada unico para assistentes externos (Siri, Alexa, Google Assistant/HA, Telegram, clientes HTTP): texto entra, texto sai em JSON, sem efeito colateral de falar no Nest; exige token individual por adaptador (`hmac.compare_digest`), aplica limite de requisicoes e registra log sanitizado (veja `docs/ASSISTENTES.md`)
 - `/comando`  entrada local com voz: entende a frase, roteia e fala a resposta no Nest/PC
@@ -276,6 +279,11 @@ O painel GTD (`/gtd`) e um PWA instalavel com captura rapida, contextos (`@facul
 partir da agenda e da rotina, e revisao semanal. Os mesmos passos funcionam pelo Telegram
 (`/inbox`, `/ordem`, `/proximas`, `/feito`, `/revisao`). Fora de casa, so pela VPN. Veja
 `docs/PAINEL_GTD.md`.
+
+O mesmo painel troca de metodo a qualquer hora sem perder dados: GTD, PARA, matriz de
+Eisenhower e Kanban pessoal com limite de WIP, com o Pomodoro opcional por cima de qualquer
+um. Cada metodo e um modulo registrado em `nextor/gtd/metodos/`. Veja
+`docs/METODOS_PRODUTIVIDADE.md`.
 
 ## Integracoes do GTD (Notion, GitHub e anotacoes)
 
