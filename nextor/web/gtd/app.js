@@ -18,7 +18,11 @@ const estado = {
   pomodoroTimer: null,
   pomodoro: null,
   visaoAtual: null,
-  passoWizard: 1
+  passoWizard: 1,
+  loteOcrPendente: null,
+  projetosAtivos: [],
+  reconhecimentoVoz: null,
+  ouvindoVoz: false
 };
 
 // Inicializacao
@@ -205,8 +209,13 @@ function configurarEventosAcoes() {
   });
   document.getElementById('btn-confirmar-processar').addEventListener('click', confirmarAcaoComAjustes);
 
-  // Captura no Inbox
+  // Captura no Inbox (texto, voz e foto/OCR - #50)
   document.getElementById('btn-capturar').addEventListener('click', executarCaptura);
+  document.getElementById('btn-capturar-voz').addEventListener('click', alternarCapturaVoz);
+  document.getElementById('input-foto-ocr').addEventListener('change', tratarUploadFotoOcr);
+  document.getElementById('btn-confirmar-ocr').addEventListener('click', confirmarPreviaOcr);
+  document.getElementById('btn-cancelar-ocr').addEventListener('click', cancelarPreviaOcr);
+  document.getElementById('btn-aceitar-sugestao-modal').addEventListener('click', aceitarSugestaoNoModal);
 
   // Criar Leitura
   document.getElementById('btn-adicionar-leitura').addEventListener('click', executarAdicionarLeitura);
@@ -1253,7 +1262,11 @@ async function concluirWizard() {
 // -------------------------------------------------------------
 async function carregarInbox() {
   try {
-    const res = await api('/gtd/itens?estado=inbox');
+    const [res, projRes] = await Promise.all([
+      api('/gtd/itens?estado=inbox'),
+      api('/gtd/projetos?estado=ativo').catch(() => ({ projetos: [] }))
+    ]);
+    estado.projetosAtivos = projRes.projetos || [];
     const itens = res.itens || [];
     document.getElementById('badge-inbox-total').textContent = itens.length;
 
@@ -1268,21 +1281,48 @@ async function carregarInbox() {
     itens.forEach((it) => {
       const card = document.createElement('div');
       card.className = 'item-card';
+      const sug = (it.metadados && it.metadados.sugestao_organizacao) || null;
+      const sugHtml = sug
+        ? `<div class="item-meta"><span>Sugestao (${escaparHtml(sug.metodo_nome || sug.metodo || 'GTD')}): ${escaparHtml(sug.resumo || '')}</span></div>`
+        : '';
       card.innerHTML = `
         <div class="item-info">
           <div class="item-titulo">${escaparHtml(it.titulo)}</div>
           <div class="item-meta">
             <span class="tag-contexto">${escaparHtml(it.contexto)}</span>
+            ${it.prazo ? `<span class="tag-prazo">Prazo: ${escaparHtml(it.prazo)}</span>` : ''}
             ${it.nota ? `<span>${escaparHtml(it.nota)}</span>` : ''}
           </div>
+          ${sugHtml}
         </div>
         <div class="item-botoes">
-          <button class="btn-secundario btn-processar" data-id="${it.id}">Esclarecer</button>
+          ${sug ? `<button class="btn-primario btn-aceitar-sug" data-id="${escaparHtml(it.id)}">Aceitar</button>` : ''}
+          <button class="btn-secundario btn-processar" data-id="${escaparHtml(it.id)}">Esclarecer</button>
         </div>
       `;
+      const btnAceitar = card.querySelector('.btn-aceitar-sug');
+      if (btnAceitar) {
+        btnAceitar.addEventListener('click', () => aceitarSugestaoRapida(it.id));
+      }
       card.querySelector('.btn-processar').addEventListener('click', () => abrirModalProcessar(it));
       lista.appendChild(card);
     });
+  } catch (err) {}
+}
+
+async function aceitarSugestaoRapida(itemId) {
+  try {
+    const res = await api('/gtd/organizar', 'POST', {
+      item_id: itemId,
+      aplicar: true,
+      aceitar_sugestao: true
+    });
+    if (res.ok) {
+      mostrarToast('Organizado automaticamente');
+      carregarInbox();
+    } else {
+      mostrarToast(res.erro || 'Nao foi possivel organizar');
+    }
   } catch (err) {}
 }
 
@@ -1291,19 +1331,199 @@ async function executarCaptura() {
   const selectCtx = document.getElementById('select-contexto-captura');
   const texto = input.value.trim();
   if (!texto) {
-    mostrarToast('Digite algo para capturar');
+    mostrarToast('Digite ou fale algo para capturar');
     return;
   }
 
   try {
-    await api('/gtd/capturar', 'POST', {
-      titulo: texto,
+    const res = await api('/gtd/capturar/voz', 'POST', {
+      texto: texto,
       contexto: selectCtx.value
     });
     input.value = '';
-    mostrarToast('Capturado no Inbox');
+    const sug = res.sugestao;
+    mostrarToast(sug ? `Capturado (${sug.contexto} -> ${sug.coluna_titulo})` : 'Capturado no Inbox');
     carregarInbox();
   } catch (err) {}
+}
+
+// -------------------------------------------------------------
+// Captura por Voz e por Foto / OCR de Listas (#50)
+// -------------------------------------------------------------
+function alternarCapturaVoz() {
+  const statusEl = document.getElementById('status-captura-voz');
+  const labelBtn = document.getElementById('label-btn-voz');
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  if (!SpeechRec) {
+    const fraseManual = prompt('Reconhecimento de voz do navegador indisponivel. Digite a frase falada (ex: Anota: comprar caderno):');
+    if (fraseManual && fraseManual.trim()) {
+      document.getElementById('input-captura').value = fraseManual.trim();
+      executarCaptura();
+    }
+    return;
+  }
+
+  if (estado.ouvindoVoz && estado.reconhecimentoVoz) {
+    estado.reconhecimentoVoz.stop();
+    return;
+  }
+
+  const rec = new SpeechRec();
+  rec.lang = 'pt-BR';
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  estado.reconhecimentoVoz = rec;
+  estado.ouvindoVoz = true;
+
+  labelBtn.textContent = 'Ouvindo...';
+  statusEl.textContent = 'Fale a tarefa (ex: "Anota: comprar caderno", "tenho prova quinta")...';
+  statusEl.classList.remove('oculto');
+
+  rec.onresult = async (ev) => {
+    const transcrito = (ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript) || '';
+    if (transcrito.trim()) {
+      document.getElementById('input-captura').value = transcrito.trim();
+      await executarCaptura();
+    }
+  };
+
+  rec.onerror = () => {
+    mostrarToast('Nao foi possivel ouvir o microfone');
+  };
+
+  rec.onend = () => {
+    estado.ouvindoVoz = false;
+    labelBtn.textContent = 'Voz';
+    statusEl.classList.add('oculto');
+  };
+
+  rec.start();
+}
+
+function lerArquivoComoDataUrl(arquivo) {
+  return new Promise((resolve, reject) => {
+    const leitor = new FileReader();
+    leitor.onload = () => resolve(String(leitor.result || ''));
+    leitor.onerror = () => reject(new Error('Falha ao ler imagem'));
+    leitor.readAsDataURL(arquivo);
+  });
+}
+
+async function tratarUploadFotoOcr(ev) {
+  const arq = ev.target.files && ev.target.files[0];
+  ev.target.value = '';
+  if (!arq) return;
+
+  try {
+    mostrarToast('Lendo lista da foto com OCR...');
+    const dataUrl = await lerArquivoComoDataUrl(arq);
+    const res = await api('/gtd/capturar/ocr', 'POST', {
+      imagem_base64: dataUrl
+    });
+    if (!res.ok) {
+      mostrarToast(res.aviso || res.erro || 'OCR nao configurado');
+      return;
+    }
+    estado.loteOcrPendente = res;
+    renderizarPreviaOcr(res);
+  } catch (err) {}
+}
+
+function renderizarPreviaOcr(lote) {
+  const card = document.getElementById('card-confirmacao-ocr');
+  const lista = document.getElementById('lista-previa-ocr');
+  const badge = document.getElementById('badge-ocr-total');
+  const aviso = document.getElementById('texto-aviso-ocr');
+
+  const itens = (lote && lote.itens) || [];
+  if (itens.length === 0) {
+    card.classList.add('oculto');
+    mostrarToast((lote && lote.aviso) || 'Nenhum item encontrado na foto');
+    return;
+  }
+
+  badge.textContent = itens.length;
+  aviso.textContent = `Revise os ${itens.length} item(ns) lidos por OCR (${lote.provedor || 'local'}) e confirme para salvar no inbox.`;
+  lista.innerHTML = '';
+
+  const contextos = ['@qualquer', '@faculdade', '@casa', '@trabalho', '@academia', '@leitura', '@estudo'];
+
+  itens.forEach((it, idx) => {
+    const row = document.createElement('div');
+    row.className = 'item-card ocr-item-previa';
+    row.setAttribute('data-idx', String(idx));
+    const optsCtx = contextos.map((c) => (
+      `<option value="${escaparHtml(c)}" ${c === it.contexto ? 'selected' : ''}>${escaparHtml(c)}</option>`
+    )).join('');
+
+    row.innerHTML = `
+      <div class="item-info">
+        <div class="linha-controles">
+          <input type="checkbox" class="chk-ocr-item" ${it.selecionado !== false ? 'checked' : ''} style="width: auto;">
+          <input type="text" class="input-ocr-titulo" value="${escaparHtml(it.titulo)}" aria-label="Titulo do item">
+        </div>
+        <div class="linha-controles" style="margin-top: 6px;">
+          <select class="select-padrao sel-ocr-contexto" aria-label="Contexto sugerido">${optsCtx}</select>
+          <input type="date" class="input-ocr-prazo" value="${escaparHtml(it.prazo || '')}" aria-label="Prazo sugerido">
+        </div>
+        <div class="item-meta" style="margin-top: 4px;">
+          <span>Metodo (${escaparHtml(it.metodo)}): ${escaparHtml(it.coluna_titulo)}</span>
+          ${it.projeto_nome ? `<span>Projeto: ${escaparHtml(it.projeto_nome)}</span>` : ''}
+        </div>
+      </div>
+    `;
+    lista.appendChild(row);
+  });
+
+  card.classList.remove('oculto');
+}
+
+async function confirmarPreviaOcr() {
+  if (!estado.loteOcrPendente) return;
+  const originais = estado.loteOcrPendente.itens || [];
+  const itensEditados = [];
+
+  document.querySelectorAll('#lista-previa-ocr .ocr-item-previa').forEach((row) => {
+    const idx = parseInt(row.getAttribute('data-idx'), 10);
+    const base = originais[idx] || {};
+    const selecionado = row.querySelector('.chk-ocr-item').checked;
+    const titulo = row.querySelector('.input-ocr-titulo').value.trim();
+    const contexto = row.querySelector('.sel-ocr-contexto').value;
+    const prazo = row.querySelector('.input-ocr-prazo').value || null;
+    if (selecionado && titulo) {
+      itensEditados.push({
+        ...base,
+        selecionado: true,
+        titulo: titulo,
+        contexto: contexto,
+        prazo: prazo
+      });
+    }
+  });
+
+  const aplicarOrg = document.getElementById('chk-ocr-aplicar-org').checked;
+  try {
+    const res = await api('/gtd/capturar/ocr/confirmar', 'POST', {
+      lote_id: estado.loteOcrPendente.lote_id,
+      itens: itensEditados,
+      aplicar_organizacao: aplicarOrg
+    });
+    estado.loteOcrPendente = null;
+    document.getElementById('card-confirmacao-ocr').classList.add('oculto');
+    mostrarToast(res.mensagem || `${res.total_salvos || 0} item(ns) salvos`);
+    carregarInbox();
+  } catch (err) {}
+}
+
+async function cancelarPreviaOcr() {
+  const loteId = estado.loteOcrPendente ? estado.loteOcrPendente.lote_id : null;
+  estado.loteOcrPendente = null;
+  document.getElementById('card-confirmacao-ocr').classList.add('oculto');
+  if (loteId) {
+    api('/gtd/capturar/ocr/cancelar', 'POST', { lote_id: loteId }).catch(() => {});
+  }
+  mostrarToast('Lista da foto descartada');
 }
 
 async function carregarContextos() {
@@ -1568,7 +1788,40 @@ function abrirModalProcessar(item) {
   estado.itemSendoProcessado = item;
   document.getElementById('modal-item-titulo').textContent = item.titulo;
   document.getElementById('form-ajuste-acao').classList.add('oculto');
+
+  const sug = (item.metadados && item.metadados.sugestao_organizacao) || null;
+  const blocoSug = document.getElementById('bloco-sugestao-modal');
+  const txtSug = document.getElementById('modal-sugestao-texto');
+  if (sug && blocoSug && txtSug) {
+    txtSug.textContent = `Sugestao (${sug.metodo_nome || sug.metodo || 'GTD'}): ${sug.resumo || ''}`;
+    blocoSug.classList.remove('oculto');
+  } else if (blocoSug) {
+    blocoSug.classList.add('oculto');
+  }
+
+  document.getElementById('modal-select-contexto').value = (sug && sug.contexto) || item.contexto || '@qualquer';
+  document.getElementById('modal-input-prazo').value = (sug && sug.prazo) || item.prazo || '';
+
+  const selProj = document.getElementById('modal-select-projeto');
+  if (selProj) {
+    selProj.innerHTML = '<option value="">Sem projeto</option>';
+    (estado.projetosAtivos || []).forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.nome;
+      selProj.appendChild(opt);
+    });
+    selProj.value = (sug && sug.projeto_id) || item.projeto_id || '';
+  }
+
   document.getElementById('modal-processar').classList.remove('oculto');
+}
+
+async function aceitarSugestaoNoModal() {
+  if (!estado.itemSendoProcessado) return;
+  const id = estado.itemSendoProcessado.id;
+  fecharModalProcessar();
+  await aceitarSugestaoRapida(id);
 }
 
 function fecharModalProcessar() {
@@ -1601,13 +1854,16 @@ async function confirmarAcaoComAjustes() {
   const id = estado.itemSendoProcessado.id;
   const ctx = document.getElementById('modal-select-contexto').value;
   const prazo = document.getElementById('modal-input-prazo').value;
+  const selProj = document.getElementById('modal-select-projeto');
+  const projetoId = selProj ? (selProj.value || null) : null;
 
   try {
     await api('/gtd/processar', 'POST', {
       item_id: id,
       novo_estado: 'proxima',
       novo_contexto: ctx,
-      prazo: prazo || null
+      prazo: prazo || null,
+      projeto_id: projetoId
     });
     fecharModalProcessar();
     mostrarToast('Movido para Proximas Acoes');

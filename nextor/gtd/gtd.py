@@ -53,19 +53,42 @@ def capturar(
     if not t:
         raise ValueError("O titulo da tarefa nao pode ser vazio.")
 
+    banco = _obter_db(db)
+    metadados: Dict[str, Any] = {}
+    ctx_norm = normalizar_contexto(contexto)
+    prazo_norm = normalizar_prazo(prazo)
+    proj_final = projeto_id
+    energia_final = energia if energia in ("baixa", "media", "alta") else "media"
+
+    try:
+        from .captura import sugerir_organizacao
+        sugestao = sugerir_organizacao(t, db=banco)
+        metadados["sugestao_organizacao"] = sugestao
+        if sugestao.get("organizador_ativo", True):
+            if ctx_norm == "@qualquer" and sugestao.get("contexto"):
+                ctx_norm = normalizar_contexto(sugestao["contexto"])
+            if prazo_norm is None and sugestao.get("prazo"):
+                prazo_norm = normalizar_prazo(sugestao["prazo"])
+            if proj_final is None and sugestao.get("projeto_id"):
+                proj_final = sugestao["projeto_id"]
+            if energia == "media" and sugestao.get("energia") in ("baixa", "media", "alta"):
+                energia_final = sugestao["energia"]
+    except Exception:
+        pass
+
     item = Item(
         id=str(uuid.uuid4()),
         titulo=t,
         nota=(nota or "").strip(),
-        contexto=normalizar_contexto(contexto),
+        contexto=ctx_norm,
         estado="inbox",
-        projeto_id=projeto_id,
-        prazo=normalizar_prazo(prazo),
-        energia=energia if energia in ("baixa", "media", "alta") else "media",
+        projeto_id=proj_final,
+        prazo=prazo_norm,
+        energia=energia_final,
         origem=origem,
         ref_externa=ref_externa,
+        metadados=metadados,
     )
-    banco = _obter_db(db)
     return banco.salvar_item(item)
 
 

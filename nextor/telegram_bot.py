@@ -274,16 +274,48 @@ def tratar_comando_anotar(texto: str) -> str:
 
 
 def tratar_comando_gtd_capturar(texto: str) -> str:
-    """Captura diretamente uma ideia ou tarefa para a caixa de entrada GTD."""
+    """Captura diretamente uma ideia ou tarefa para a caixa de entrada GTD com sugestao de organizacao."""
     t = (texto or "").strip()
     if not t:
         return "Uso: /inbox <texto da tarefa>"
     try:
-        from .gtd import capturar
-        item = capturar(t)
-        return f"Item adicionado ao inbox: {item.titulo}"
+        from .gtd import capturar_por_voz
+        res = capturar_por_voz(texto=t, origem="telegram")
+        item = res["item"]
+        sug = res["sugestao"]
+        prazo = f", prazo {sug['prazo']}" if sug.get("prazo") else ""
+        proj = f", projeto '{sug['projeto_nome']}'" if sug.get("projeto_nome") else ""
+        return (
+            f"Item adicionado ao inbox: {item['titulo']}\n"
+            f"Sugestao ({sug['metodo_nome']}): {sug['contexto']}{prazo}{proj} -> {sug['coluna_titulo']}"
+        )
     except Exception as e:
         return f"Nao foi possivel adicionar ao inbox: {e}"
+
+
+def tratar_comando_gtd_confirmar_ocr(arg: str = "") -> str:
+    """Confirma e salva no inbox os itens extraidos da ultima foto de lista de tarefas."""
+    try:
+        from .gtd import confirmar_lote_ocr
+        indices = None
+        if arg.strip():
+            nums = [int(x) for x in arg.replace(",", " ").split() if x.isdigit()]
+            if nums:
+                indices = nums
+        res = confirmar_lote_ocr(indices_selecionados=indices, origem="telegram_foto")
+        return res.get("mensagem", "Lista confirmada.")
+    except Exception as e:
+        return f"Nao foi possivel confirmar os itens da foto: {e}"
+
+
+def tratar_comando_gtd_cancelar_ocr() -> str:
+    """Descarta a previa pendente de OCR da foto sem salvar itens."""
+    try:
+        from .gtd import descartar_lote_ocr
+        res = descartar_lote_ocr()
+        return res.get("mensagem", "Captura por foto cancelada.")
+    except Exception as e:
+        return f"Nao foi possivel cancelar a lista da foto: {e}"
 
 
 def tratar_comando_gtd_hoje() -> str:
@@ -439,6 +471,10 @@ def tratar_comando(comando: str, argumento: str = "") -> str:
         return tratar_comando_gtd_ordem()
     if cmd in ("/revisao", "/semanal"):
         return tratar_comando_gtd_revisao()
+    if cmd in ("/confirmar_ocr", "/confirmar_foto", "/confirmar_lista", "/salvar_ocr"):
+        return tratar_comando_gtd_confirmar_ocr(arg)
+    if cmd in ("/cancelar_ocr", "/cancelar_foto", "/cancelar_lista"):
+        return tratar_comando_gtd_cancelar_ocr()
     if cmd in ("/quiz", "/perguntas", "/teste"):
         return tratar_comando_quiz(arg)
     if cmd in ("/resumo", "/resumos", "/materiais"):
@@ -526,6 +562,8 @@ def processar_update(
     bot_token: Optional[str] = None,
     enviar_resposta: bool = True,
     baixador_audio: Optional[Callable[[str, Optional[str]], bytes]] = None,
+    baixador_foto: Optional[Callable[[str, Optional[str]], bytes]] = None,
+    ocr_fn: Optional[Callable[[bytes], str]] = None,
     headers: Optional[dict] = None,
     token_esperado: Optional[str] = None,
 ) -> dict[str, Any]:
@@ -582,9 +620,51 @@ def processar_update(
             "resposta": resposta_negada,
         }
 
-    # 2. Processa conteudo da mensagem (texto ou voz)
+    # 2. Processa conteudo da mensagem (foto/OCR, voz ou texto)
     texto_processar = ""
     eh_audio = False
+    eh_foto = False
+
+    if "photo" in mensagem or (
+        isinstance(mensagem.get("document"), dict)
+        and str((mensagem.get("document") or {}).get("mime_type") or "").lower().startswith("image/")
+    ):
+        eh_foto = True
+        file_id_foto = ""
+        fotos = mensagem.get("photo")
+        if isinstance(fotos, list) and fotos:
+            ultima_foto = fotos[-1] if isinstance(fotos[-1], dict) else {}
+            file_id_foto = str(ultima_foto.get("file_id") or "")
+        elif isinstance(mensagem.get("document"), dict):
+            file_id_foto = str(mensagem["document"].get("file_id") or "")
+
+        if file_id_foto:
+            try:
+                from .gtd import extrair_lista_de_foto
+                fn_baixar_img = baixador_foto or baixar_arquivo_telegram
+                bytes_img = fn_baixar_img(file_id_foto, bot_token)
+                res_ocr = extrair_lista_de_foto(
+                    imagem_bytes=bytes_img,
+                    origem="telegram_foto",
+                    ocr_fn=ocr_fn,
+                )
+                resposta_foto = res_ocr.get("mensagem") or res_ocr.get("aviso") or "Nao foi possivel ler a foto."
+            except Exception as e:
+                log.warning("Erro ao processar foto do Telegram: %s", type(e).__name__)
+                resposta_foto = "Nao consegui processar a imagem enviada."
+        else:
+            resposta_foto = "Imagem sem identificador para leitura."
+
+        if enviar_resposta and chat_id and (bot_token or config.TELEGRAM_BOT_TOKEN):
+            enviar_mensagem_telegram(chat_id, resposta_foto, bot_token=bot_token)
+        return {
+            "ok": True,
+            "autorizado": True,
+            "user_id": user_id,
+            "chat_id": chat_id,
+            "eh_foto": eh_foto,
+            "resposta": resposta_foto,
+        }
 
     if "voice" in mensagem or "audio" in mensagem:
         audio_info = mensagem.get("voice") or mensagem.get("audio") or {}
