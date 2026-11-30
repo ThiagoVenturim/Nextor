@@ -17,7 +17,7 @@ log = logging.getLogger("nextor.gtd.configuracao")
 TEMAS = ("escuro", "claro")
 PALETAS = ("azul", "esmeralda", "violeta", "ambar")
 CANAIS_NOTIFICACAO = ("telegram", "discord", "whatsapp", "webpush", "voz")
-INTEGRACOES = ("notion", "github", "agenda", "artigos", "nextor")
+INTEGRACOES = ("notion", "github", "agenda", "artigos", "nextor", "nexlink")
 _RE_HORA = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _RE_NOME_FERRAMENTA = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
@@ -34,6 +34,7 @@ SKILLS_CATALOGO: List[Dict[str, str]] = [
     {"id": "coach", "nome": "Coach de estudos", "descricao": "Acao de estudo do dia, progresso, XP e trilhas"},
     {"id": "nexread", "nome": "NexRead", "descricao": "Traduzir, marcar e estudar artigos abertos pela pessoa"},
     {"id": "nexvoice", "nome": "NexVoice", "descricao": "Traducao de audio ao vivo com consentimento e legendas"},
+    {"id": "nexlink", "nome": "NexLink", "descricao": "Protocolo comum de comunicacao com NexHub, NexCoder, NexDash e NexSupport"},
 ]
 SKILLS_IDS = tuple(s["id"] for s in SKILLS_CATALOGO)
 
@@ -172,6 +173,7 @@ def obter_config_padrao() -> Dict[str, Any]:
             "agenda": True,
             "artigos": True,
             "nextor": True,
+            "nexlink": True,
         },
         "sincronizacao": obter_sincronizacao_padrao(),
         "agentes": {
@@ -422,6 +424,14 @@ def obter_config_completa(caminho_customizado: Optional[Path] = None) -> Dict[st
             "ativo": cfg.get("integracoes", {}).get("artigos", True),
             "configurado": True,
             "descricao": "Busca e inclusao de artigos cientificos (OpenAlex e arXiv) na fila de leitura",
+        },
+        "nexlink": {
+            "ativo": cfg.get("integracoes", {}).get("nexlink", True),
+            "configurado": any(
+                k.startswith(("NEXTOR_NEXLINK_CLIENT_", "NEXTOR_NEXLINK_TOKEN_")) and bool(str(v).strip())
+                for k, v in os.environ.items()
+            ),
+            "descricao": "Protocolo comum de mensagens entre Nextor, NexHub, NexCoder, NexDash e NexSupport",
         },
     }
 
