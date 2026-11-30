@@ -972,8 +972,15 @@ input:checked + .toggle-slider:before {
   }
 }
 
-.barra-pomodoro.oculto {
-  display: none;
+.barra-pomodoro.oculto,
+.oculto {
+  display: none !important;
+}
+
+.btn-upload-foto {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* Matriz de eventos por canal (#46) */

@@ -310,6 +310,71 @@ def gtd_mover_item(item_id: str, coluna: str) -> str:
     return f"'{item.titulo}' agora esta em {metodo.classificar(item)} ({metodo.nome})."
 
 
+@ferramenta(
+    skill="gtd",
+    description="Captura uma tarefa falada por voz (com inferencia automatica de contexto, prazo, projeto e metodo ativo).",
+)
+def gtd_capturar_voz(frase: str, aplicar_sugestao: bool = False) -> str:
+    from .gtd import capturar_por_voz
+    res = capturar_por_voz(texto=frase, aplicar_sugestao_automatica=aplicar_sugestao)
+    return res["mensagem"]
+
+
+@ferramenta(
+    skill="gtd",
+    description="Le uma lista de tarefas por OCR (foto ou texto extraido), separa os itens e gera lote aguardando confirmacao.",
+)
+def gtd_ocr_lista(caminho_imagem: str = "", texto_ocr: str = "") -> str:
+    from .gtd import extrair_lista_de_foto
+    res = extrair_lista_de_foto(
+        caminho_imagem=caminho_imagem or None,
+        texto_ocr=texto_ocr or None,
+        origem="mcp_ocr",
+    )
+    return res.get("mensagem") or res.get("aviso") or "Nao foi possivel extrair itens."
+
+
+@ferramenta(
+    skill="gtd",
+    description="Confirma e salva no inbox do GTD os itens extraidos da ultima foto de lista (OCR).",
+)
+def gtd_ocr_confirmar(lote_id: str = "", aplicar_organizacao: bool = False) -> str:
+    from .gtd import confirmar_lote_ocr
+    res = confirmar_lote_ocr(lote_id=lote_id or None, aplicar_organizacao=aplicar_organizacao)
+    return res.get("mensagem", "Lista confirmada.")
+
+
+@ferramenta(
+    skill="gtd",
+    description="Sugere e opcionalmente aplica organizacao automatica (contexto, prazo, projeto e coluna do metodo ativo) a um item do GTD.",
+)
+def gtd_organizar_item(
+    item_id: str,
+    aplicar: bool = True,
+    contexto: str = "",
+    prazo: str = "",
+    projeto_id: str = "",
+    coluna: str = "",
+) -> str:
+    from .gtd import aplicar_organizacao_item, buscar_item_por_prefixo, sugerir_organizacao
+    alvo = buscar_item_por_prefixo(item_id, estados=["inbox", "proxima", "aguardando", "algum_dia", "feito"])
+    if alvo is None:
+        return f"Item nao encontrado: {item_id}."
+    if not aplicar:
+        sug = sugerir_organizacao(alvo)
+        return f"Sugestao para '{alvo.titulo}' ({sug['metodo_nome']}): {sug['resumo']}."
+    res = aplicar_organizacao_item(
+        alvo.id,
+        aceitar_sugestao=True,
+        contexto=contexto or None,
+        prazo=prazo or None,
+        projeto_id=projeto_id or None,
+        coluna=coluna or None,
+    )
+    it = res["item"]
+    return f"Organizado: '{it['titulo']}' em {it['contexto']} (coluna {res['coluna']} de {res['metodo']})."
+
+
 @ferramenta(skill="pomodoro", description="Inicia uma sessao Pomodoro de foco.")
 def pomodoro_iniciar(minutos: int = 25, item_id: str = "") -> str:
     from .gtd.metodos import pomodoro
