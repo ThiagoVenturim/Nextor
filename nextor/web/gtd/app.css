@@ -427,6 +427,19 @@ textarea:focus, input:focus, select:focus {
   gap: 4px;
 }
 
+/* Leitura (#44): estado e acoes cabem em telas estreitas */
+.item-botoes .select-estado-leitura {
+  width: auto;
+  min-width: 0;
+  font-size: 0.8rem;
+  padding: 6px 8px;
+}
+
+#aba-leitura .item-card {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* Visao Kanban */
 .kanban-board {
   display: flex;
@@ -957,4 +970,38 @@ input:checked + .toggle-slider:before {
   .linha-controles-dupla {
     flex-direction: column;
   }
+}
+
+.barra-pomodoro.oculto {
+  display: none;
+}
+
+/* Matriz de eventos por canal (#46) */
+.tabela-rolavel {
+  overflow-x: auto;
+  margin: 8px 0;
+}
+
+.matriz-eventos {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.matriz-eventos th,
+.matriz-eventos td {
+  padding: 6px 4px;
+  text-align: center;
+  border-bottom: 1px solid var(--borda);
+}
+
+.matriz-eventos th[scope="row"] {
+  text-align: left;
+  font-weight: 500;
+}
+
+.matriz-eventos input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--destaque);
 }

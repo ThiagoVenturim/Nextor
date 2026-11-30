@@ -280,12 +280,27 @@ partir da agenda e da rotina, e revisao semanal. Os mesmos passos funcionam pelo
 (`/inbox`, `/ordem`, `/proximas`, `/feito`, `/revisao`). Fora de casa, so pela VPN. Veja
 `docs/PAINEL_GTD.md`.
 
+O mesmo painel troca de metodo a qualquer hora sem perder dados: GTD, PARA, matriz de
+Eisenhower e Kanban pessoal com limite de WIP, com o Pomodoro opcional por cima de qualquer
+um. Cada metodo e um modulo registrado em `nextor/gtd/metodos/`. Veja
+`docs/METODOS_PRODUTIVIDADE.md`.
+
 ## Integracoes do GTD (Notion, GitHub e anotacoes)
 
 O painel GTD (`/gtd`) sincroniza tarefas, projetos e leituras com o Notion, issues e PRs
 do GitHub e as anotacoes do proprio Nextor. Cada fonte tem direcao configuravel no painel
 (mao dupla, so importar, so exportar ou desligado) e os tokens ficam so no `.env`. Detalhes,
 nomes de propriedades e o webhook do GitHub em `docs/INTEGRACOES_GTD.md`.
+
+## Notificacoes multicanal e temas
+
+Lembretes, agenda do dia, tarefas atrasadas, PRs para revisar, fim do pomodoro e reunioes
+podem chegar por Telegram, Discord (webhook ou bot), WhatsApp (Cloud API, opcional), web
+push no PWA e voz no Nest ou no PC, em um ou varios canais ao mesmo tempo. No painel `/gtd`
+voce escolhe os canais ativos, quais eventos vao para cada canal, o horario de silencio e o
+tema (claro ou escuro, com paletas azul, esmeralda, violeta ou ambar). Tokens e webhooks
+ficam so no `.env`; canal sem variavel fica desligado e nada quebra. Passo a passo de cada
+canal em `docs/NOTIFICACOES.md`.
 
 ## Estado
 

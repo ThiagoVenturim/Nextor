@@ -251,13 +251,63 @@ def leitura_progresso(paginas: int, leitura_id: str = "") -> str:
     return f"Registradas {paginas} paginas. Total hoje: {res['paginas_lidas_hoje']}/{res['meta_diaria']}. {status_meta}"
 
 
-@ferramenta(skill="gtd", description="Troca o metodo ativo de produtividade (gtd, para, eisenhower, kanban).")
+@ferramenta(skill="gtd", description="Lista a fila de leitura (livros e artigos). estado: quero_ler, lendo, lido ou vazio para todos.")
+def leitura_listar(estado: str = "") -> str:
+    from .gtd import listar_leituras
+    leituras = listar_leituras(estado=estado.strip() or None)
+    if not leituras:
+        return "Fila de leitura vazia."
+    linhas = []
+    for leitura in leituras[:20]:
+        paginas = f"{leitura.paginas_lidas}/{leitura.paginas_total or '?'} pag"
+        linhas.append(f"[{leitura.id[:8]}] {leitura.titulo} ({leitura.tipo}, {leitura.estado}, {paginas})")
+    return "\n".join(linhas)
+
+
+@ferramenta(skill="gtd", description="Muda o estado de uma leitura para quero_ler, lendo ou lido.")
+def leitura_estado(leitura_id: str, estado: str) -> str:
+    from .gtd import definir_estado_leitura
+    try:
+        leitura = definir_estado_leitura(leitura_id, estado)
+    except ValueError as e:
+        return str(e)
+    return f"'{leitura.titulo}' agora esta em {leitura.estado}."
+
+
+@ferramenta(skill="gtd", description="Busca artigos cientificos (OpenAlex e arXiv) e coloca os novos na fila 'quero ler'.")
+def leitura_importar_artigos(termo: str, fonte: str = "todos", limite: int = 5) -> str:
+    from .gtd import importar_artigos
+    importados = importar_artigos(termo=termo, fonte=fonte, limite=limite)
+    if not importados:
+        return "Nenhum artigo novo para a fila de leitura."
+    titulos = "; ".join(leitura.titulo for leitura in importados)
+    return f"{len(importados)} artigo(s) em quero ler: {titulos}"
+
+
+@ferramenta(skill="gtd", description="Troca o metodo ativo de produtividade (gtd, para, eisenhower, kanban ou outro registrado).")
 def gtd_trocar_metodo(metodo: str) -> str:
     from .gtd.configuracao import salvar_config
-    from .gtd.metodos import obter_metodo
+    from .gtd.metodos import REGISTRO_METODOS, metodo_existe, obter_metodo
+    if not metodo_existe(metodo):
+        return f"Metodo desconhecido: {metodo}. Disponiveis: {', '.join(REGISTRO_METODOS)}."
     m = obter_metodo(metodo)
     salvar_config({"metodo_ativo": m.slug})
-    return f"Metodo alterado para {m.nome}."
+    return f"Metodo alterado para {m.nome}. Seus itens continuam os mesmos."
+
+
+@ferramenta(skill="gtd", description="Move uma tarefa (id ou inicio do id) para uma coluna do metodo ativo.")
+def gtd_mover_item(item_id: str, coluna: str) -> str:
+    from .gtd import buscar_item_por_prefixo
+    from .gtd.metodos import ErroMovimento
+    from .gtd.metodos.operacoes import mover_item
+    alvo = buscar_item_por_prefixo(item_id, estados=["inbox", "proxima", "aguardando", "algum_dia", "feito"])
+    if alvo is None:
+        return f"Item nao encontrado: {item_id}."
+    try:
+        item, metodo = mover_item(alvo.id, coluna)
+    except ErroMovimento as e:
+        return f"Nao movido: {e}"
+    return f"'{item.titulo}' agora esta em {metodo.classificar(item)} ({metodo.nome})."
 
 
 @ferramenta(skill="pomodoro", description="Inicia uma sessao Pomodoro de foco.")

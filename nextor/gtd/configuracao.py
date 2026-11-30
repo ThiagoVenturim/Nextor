@@ -105,6 +105,30 @@ def normalizar_sincronizacao(dados: Any, base: Optional[Dict[str, Any]] = None) 
     return resultado
 
 
+_HORARIO_VALIDO = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
+
+
+def normalizar_horario(valor: Any, padrao: str) -> str:
+    """Aceita "HH:MM" (24h) e devolve com dois digitos; senao devolve o padrao."""
+    m = _HORARIO_VALIDO.fullmatch(str(valor or "").strip())
+    if not m:
+        return padrao
+    return f"{int(m.group(1)):02d}:{m.group(2)}"
+
+
+def normalizar_canais(canais: Any) -> list:
+    """Filtra a lista para os canais de notificacao conhecidos, sem repeticao."""
+    from ..notificacoes.roteador_notificacoes import CANAIS_CONHECIDOS
+    if not isinstance(canais, list):
+        return []
+    vistos = []
+    for c in canais:
+        slug = str(c).strip().lower()
+        if slug in CANAIS_CONHECIDOS and slug not in vistos:
+            vistos.append(slug)
+    return vistos
+
+
 def obter_caminho_config() -> Path:
     env_caminho = os.getenv("NEXTOR_GTD_CONFIG_JSON", "")
     if env_caminho:
@@ -162,6 +186,7 @@ def obter_config_padrao() -> Dict[str, Any]:
         "rotina": [],
         "kanban_wip_limite": 3,
         "pomodoro_duracao_min": 25,
+        "pomodoro_ativo": True,
         "wizard_concluido": False,
     }
 
@@ -266,22 +291,22 @@ def salvar_config(novos_dados: Dict[str, Any], caminho_customizado: Optional[Pat
 
     if "horario_silencio" in novos_dados and isinstance(novos_dados["horario_silencio"], dict):
         hs = novos_dados["horario_silencio"]
-        sil_atual = atual.get("horario_silencio") or {}
+        hs_atual = atual.get("horario_silencio") or {}
         atual["horario_silencio"] = {
-            "ativo": bool(hs.get("ativo", sil_atual.get("ativo", True))),
-            "inicio": _hora_valida(hs.get("inicio"), sil_atual.get("inicio", "22:00")),
-            "fim": _hora_valida(hs.get("fim"), sil_atual.get("fim", "07:00")),
+            "ativo": bool(hs.get("ativo", hs_atual.get("ativo", True))),
+            "inicio": _hora_valida(hs.get("inicio"), hs_atual.get("inicio", "22:00")),
+            "fim": normalizar_horario(hs.get("fim"), hs_atual.get("fim", "07:00")),
         }
 
     if "canais_ativos" in novos_dados and isinstance(novos_dados["canais_ativos"], list):
-        atual["canais_ativos"] = _filtrar_canais(novos_dados["canais_ativos"])
+        atual["canais_ativos"] = normalizar_canais(novos_dados["canais_ativos"])
 
     if "eventos_notificacao" in novos_dados and isinstance(novos_dados["eventos_notificacao"], dict):
         eventos_validos = _eventos_conhecidos()
         for evento, canais in novos_dados["eventos_notificacao"].items():
             evento = str(evento).strip().lower()
             if evento in eventos_validos and isinstance(canais, list):
-                atual["eventos_notificacao"][evento] = _filtrar_canais(canais)
+                atual["eventos_notificacao"][evento] = normalizar_canais(canais)
 
     if "integracoes" in novos_dados and isinstance(novos_dados["integracoes"], dict):
         atual["integracoes"].update({k: bool(v) for k, v in novos_dados["integracoes"].items() if k in INTEGRACOES})
@@ -304,15 +329,19 @@ def salvar_config(novos_dados: Dict[str, Any], caminho_customizado: Optional[Pat
 
     if "kanban_wip_limite" in novos_dados:
         try:
-            atual["kanban_wip_limite"] = max(1, int(novos_dados["kanban_wip_limite"]))
+            from .metodos.kanban import normalizar_limite_wip
+            atual["kanban_wip_limite"] = normalizar_limite_wip(int(novos_dados["kanban_wip_limite"]))
         except (ValueError, TypeError):
             pass
 
     if "pomodoro_duracao_min" in novos_dados:
         try:
-            atual["pomodoro_duracao_min"] = max(1, int(novos_dados["pomodoro_duracao_min"]))
+            atual["pomodoro_duracao_min"] = max(1, min(180, int(novos_dados["pomodoro_duracao_min"])))
         except (ValueError, TypeError):
             pass
+
+    if "pomodoro_ativo" in novos_dados:
+        atual["pomodoro_ativo"] = bool(novos_dados["pomodoro_ativo"])
 
     if "agenda" in novos_dados and isinstance(novos_dados["agenda"], dict):
         ag = novos_dados["agenda"]
@@ -328,10 +357,7 @@ def salvar_config(novos_dados: Dict[str, Any], caminho_customizado: Optional[Pat
             limite_cheio = 6.0
 
         canais_aviso = ag.get("canais_aviso", ag_atual.get("canais_aviso", ["telegram"]))
-        if isinstance(canais_aviso, list):
-            canais_aviso = _filtrar_canais(canais_aviso)
-        else:
-            canais_aviso = ["telegram"]
+        canais_aviso = normalizar_canais(canais_aviso) if isinstance(canais_aviso, list) else ["telegram"]
 
         atual["agenda"] = {
             "lembrete_minutos_antes": lembrete_min,
@@ -362,7 +388,7 @@ def obter_config_completa(caminho_customizado: Optional[Path] = None) -> Dict[st
     """Retorna configuracao atual acompanhada do catalogo de metodos, canais e integracoes."""
     cfg = carregar_config(caminho_customizado=caminho_customizado)
     from .metodos.registro import listar_metodos
-    from ..notificacoes.roteador_notificacoes import roteador_instancia
+    from ..notificacoes.roteador_notificacoes import EVENTOS_PERMITIDOS, roteador_instancia
 
     # Status de integracoes no .env
     from .notion import ClienteNotion
@@ -433,11 +459,12 @@ def obter_config_completa(caminho_customizado: Optional[Path] = None) -> Dict[st
     return {
         "config": cfg,
         "direcoes_sincronizacao": list(DIRECOES_SINCRONIZACAO),
-        "metodos": listar_metodos(),
-        "canais": roteador_instancia.listar_status_canais(),
-        "eventos": _eventos_conhecidos(),
         "temas": list(TEMAS),
         "paletas": list(PALETAS),
+        "eventos_notificacao": list(EVENTOS_PERMITIDOS),
+        "metodos": listar_metodos(cfg),
+        "canais": roteador_instancia.listar_status_canais(),
+        "eventos": _eventos_conhecidos(),
         "integracoes": status_integracoes,
         "agentes": agentes_catalogo,
         "skills": skills_catalogo,

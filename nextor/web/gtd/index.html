@@ -104,12 +104,8 @@
       <section id="aba-hoje" class="tela-secao">
         <!-- Seletor de Metodo Ativo -->
         <div class="seletor-metodo-container">
-          <div class="barra-metodos" id="seletor-metodos">
-            <button class="tab-metodo ativa" data-metodo="gtd">GTD</button>
-            <button class="tab-metodo" data-metodo="kanban">Kanban</button>
-            <button class="tab-metodo" data-metodo="eisenhower">Eisenhower</button>
-            <button class="tab-metodo" data-metodo="para">P.A.R.A.</button>
-          </div>
+          <!-- Abas montadas pelo app.js a partir de GET /gtd/config (registro de metodos) -->
+          <div class="barra-metodos" id="seletor-metodos"></div>
           <p id="metodo-descricao-ativa" class="metodo-descricao-texto">Fluxo classico de 5 passos do GTD.</p>
         </div>
 
@@ -136,6 +132,7 @@
           <div class="barra-fundo">
             <div id="barra-leitura-progresso" class="barra-preenchimento" style="width: 0%"></div>
           </div>
+          <p id="texto-leitura-atual" class="ajuda-texto"></p>
           <div class="meta-acao-rapida">
             <input type="number" id="input-paginas-hoje" min="1" placeholder="Paginas lidas" class="input-pequeno">
             <button id="btn-somar-leitura" class="btn-secundario">Registrar Leitura</button>
@@ -201,9 +198,31 @@
             </button>
           </div>
         </div>
+        <div class="card-captura">
+          <label for="input-termo-artigos" class="label-titulo">Puxar Artigos Cientificos</label>
+          <div class="grupo-captura">
+            <input type="text" id="input-termo-artigos" placeholder="Tema para buscar no OpenAlex e arXiv...">
+          </div>
+          <div class="linha-controles">
+            <select id="select-fonte-artigos" class="select-padrao">
+              <option value="todos">OpenAlex e arXiv</option>
+              <option value="openalex">OpenAlex</option>
+              <option value="arxiv">arXiv</option>
+            </select>
+            <button id="btn-importar-artigos" class="btn-secundario">
+              <span>Levar para Quero Ler</span>
+            </button>
+          </div>
+        </div>
         <div class="bloco-lista">
           <div class="lista-cabecalho">
             <h3>Fila de Leitura</h3>
+          </div>
+          <div class="seletor-chips-contexto" id="filtro-estado-leitura">
+            <button class="chip ativo" data-estado="">Todas</button>
+            <button class="chip" data-estado="quero_ler">Quero ler</button>
+            <button class="chip" data-estado="lendo">Lendo</button>
+            <button class="chip" data-estado="lido">Lido</button>
           </div>
           <div id="lista-leituras" class="itens-container"></div>
         </div>
@@ -224,7 +243,14 @@
           <p id="config-metodo-desc" class="ajuda-texto"></p>
 
           <label for="config-wip-limite">Limite de WIP do Kanban (Fazendo):</label>
-          <input type="number" id="config-wip-limite" min="1" max="10" class="input-pequeno" value="3">
+          <input type="number" id="config-wip-limite" min="1" max="50" class="input-pequeno" value="3">
+
+          <label for="config-pomodoro-ativo">
+            <input type="checkbox" id="config-pomodoro-ativo" checked>
+            Mostrar timer Pomodoro (vale para qualquer metodo)
+          </label>
+          <label for="config-pomodoro-minutos">Duracao do foco Pomodoro (minutos):</label>
+          <input type="number" id="config-pomodoro-minutos" min="1" max="180" class="input-pequeno" value="25">
 
           <label for="config-rotina">Rotina do dia (um bloco por linha, HH:MM-HH:MM @contexto):</label>
           <textarea id="config-rotina" rows="6" class="input-padrao" placeholder="08:00-12:00 @faculdade&#10;13:00-18:00 @trabalho&#10;18:30-19:30 @academia"></textarea>
@@ -277,12 +303,16 @@
             <!-- Canais carregados via API -->
           </div>
 
-          <p class="ajuda-texto">Para cada evento, marque os canais que devem avisar.</p>
+          <p class="ajuda-texto">Escolha quais avisos vao para cada canal. Tokens e webhooks ficam so no .env do servidor.</p>
           <div id="lista-eventos-config" class="bloco-lista">
             <!-- Matriz evento x canal carregada via API -->
           </div>
+          <div class="tabela-rolavel oculto">
+            <table id="matriz-eventos-config" class="matriz-eventos" aria-label="Eventos por canal"></table>
+          </div>
 
           <div class="linha-controles">
+            <button id="btn-ativar-push" class="btn-secundario">Ativar notificacoes neste aparelho</button>
             <button id="btn-disparar-teste-notificacao" class="btn-secundario">Disparar Notificacao de Teste</button>
           </div>
         </div>
