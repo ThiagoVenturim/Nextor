@@ -3097,6 +3097,72 @@ def nexvoice_encerrar_endpoint():
         return jsonify(ok=False, erro=str(e)), 400
 
 
+# ============================================================================
+# Protocolo NexLink (nexlink/1 - Issue #48)
+# ============================================================================
+
+@app.before_request
+def restringe_rede_nexlink():
+    """Rotas do protocolo NexLink so respondem na rede local ou VPN privada."""
+    endpoint = request.endpoint or ""
+    if not endpoint.startswith("nexlink_"):
+        return None
+    from . import dispositivos
+    if dispositivos.endereco_permitido(request.remote_addr, config.REDES_PERMITIDAS):
+        return None
+    from .nexlink import ErrorCode, Reply
+    reply = Reply(
+        sender="nextor",
+        status="error",
+        error={"code": ErrorCode.FORBIDDEN, "message": "NexLink is available only on the local network or VPN."},
+    )
+    return jsonify(reply.model_dump(mode="json")), 403
+
+
+@app.post("/nexlink")
+@app.post("/v1/nexlink")
+def nexlink_endpoint():
+    """Ponto de entrada HTTP do protocolo NexLink (`POST /nexlink`)."""
+    from .nexlink import build_nextor_server, handle_http_post
+    servidor = getattr(app, "nexlink_server", None) or build_nextor_server()
+    max_bytes = getattr(app, "nexlink_max_body_bytes", 5_000_000)
+    corpo, status_http = handle_http_post(
+        raw_body=request.get_data(),
+        headers=dict(request.headers),
+        server=servidor,
+        max_body_bytes=max_bytes,
+    )
+    return jsonify(corpo), status_http
+
+
+@app.get("/nexlink/manifest")
+@app.get("/v1/nexlink/manifest")
+def nexlink_manifest_endpoint():
+    """Retorna o manifesto NexLink do Nextor para descoberta pelo NexHub ou clientes autenticados."""
+    from .nexlink import ErrorCode, Reply, build_nextor_server, extract_request_token
+    servidor = getattr(app, "nexlink_server", None) or build_nextor_server()
+    token = extract_request_token(headers=dict(request.headers), args=dict(request.args))
+    eh_mestre = autorizado()
+    if not eh_mestre:
+        sender = (request.headers.get("X-NexLink-Sender") or request.args.get("sender") or "").strip().lower()
+        autenticado = False
+        if sender:
+            autenticado = servidor.registry.authenticate(sender, token) is not None
+        else:
+            for nome in servidor.registry.names:
+                if servidor.registry.authenticate(nome, token) is not None:
+                    autenticado = True
+                    break
+        if not autenticado:
+            reply = Reply(
+                sender=servidor.project,
+                status="error",
+                error={"code": ErrorCode.UNAUTHORIZED, "message": "Missing or invalid token."},
+            )
+            return jsonify(reply.model_dump(mode="json")), 401
+    return jsonify(servidor.manifest().model_dump(mode="json")), 200
+
+
 def main():
     exigir_token_mestre_valido()
     from .automacoes import iniciar_agendador

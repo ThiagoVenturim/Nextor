@@ -104,6 +104,13 @@ SIRI_ADAPTADOR_TOKEN = os.getenv("SIRI_ADAPTADOR_TOKEN", "").strip()
 GOOGLE_ADAPTADOR_TOKEN = os.getenv("GOOGLE_ADAPTADOR_TOKEN", "").strip()
 MCP_ADAPTADOR_TOKEN = os.getenv("MCP_ADAPTADOR_TOKEN", "").strip()
 
+# Protocolo NexLink (Issue #48): URLs locais opcionais dos outros projetos do portfolio.
+# Tokens ficam em NEXTOR_NEXLINK_CLIENT_<PROJETO>_TOKEN e NEXTOR_NEXLINK_TOKEN_<PROJETO> no .env.
+NEXHUB_URL = os.getenv("NEXTOR_NEXLINK_URL_NEXHUB", "http://127.0.0.1:8100").rstrip("/")
+NEXCODER_URL = os.getenv("NEXTOR_NEXLINK_URL_NEXCODER", "http://127.0.0.1:8200").rstrip("/")
+NEXDASH_URL = os.getenv("NEXTOR_NEXLINK_URL_NEXDASH", "http://127.0.0.1:8000").rstrip("/")
+NEXSUPPORT_URL = os.getenv("NEXTOR_NEXLINK_URL_NEXSUPPORT", "http://127.0.0.1:8300").rstrip("/")
+
 # Telegram
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_USUARIOS_AUTORIZADOS = os.getenv("TELEGRAM_USUARIOS_AUTORIZADOS", "").strip()

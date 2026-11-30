@@ -618,6 +618,103 @@ def nexvoice_encerrar_sessao(
     return f"Sessao NexVoice '{sessao_dict.get('titulo', sessao_id)}' encerrada ({total_tr} trechos).{resumo_ata}"
 
 
+@ferramenta(
+    skill="nexlink",
+    description="Retorna o manifesto NexLink do Nextor com o catalogo de acoes expostas e seus escopos.",
+)
+def nexlink_manifesto() -> str:
+    import json
+    from .nexlink import build_nextor_server
+    servidor = build_nextor_server()
+    return json.dumps(servidor.manifest().model_dump(mode="json"), ensure_ascii=False, indent=2)
+
+
+@ferramenta(
+    skill="nexlink",
+    description=(
+        "Executa um envelope NexLink (nexlink/1) no servidor local do Nextor ou envia um pedido "
+        "a outro projeto do portfolio (nexhub, nexcoder, nexdash, nexsupport)."
+    ),
+)
+def nexlink_enviar(
+    destino: str,
+    acao: str,
+    parametros_json: str = "{}",
+    contexto_json: str = "{}",
+    tipo: str = "request",
+    correlation_id: str = "",
+    url_destino: str = "",
+) -> str:
+    import json
+    from .nexlink import HttpTransport, NexLinkClient, build_nextor_server
+
+    try:
+        params = json.loads(parametros_json) if parametros_json.strip() else {}
+    except Exception:
+        return "Erro: parametros_json nao e um JSON valido."
+    try:
+        ctx = json.loads(contexto_json) if contexto_json.strip() else {}
+    except Exception:
+        return "Erro: contexto_json nao e um JSON valido."
+
+    alvo = destino.strip().lower()
+    if alvo == "nextor" and not url_destino.strip():
+        servidor = build_nextor_server()
+        acoes = servidor.actions
+        item = acoes.get(acao.strip())
+        if item is None:
+            return f"Erro: acao '{acao}' desconhecida no Nextor."
+        try:
+            from .nexlink import Envelope
+            env = Envelope(
+                sender="nextor",
+                target="nextor",
+                action=acao.strip(),
+                params=params,
+                context=ctx,
+                kind="notice" if tipo == "notice" else "request",
+                correlation_id=correlation_id.strip() or None,
+            )
+            validados = item.params.model_validate(env.params)
+            res = item.handler(validados, env)
+            resposta = env.reply_ok("nextor", None if env.kind == "notice" else res)
+            return json.dumps(resposta.model_dump(mode="json"), ensure_ascii=False)
+        except Exception as exc:
+            return f"Erro ao executar acao NexLink local ({type(exc).__name__})."
+
+    mapa_urls = {
+        "nexhub": getattr(config, "NEXHUB_URL", "http://127.0.0.1:8100"),
+        "nexcoder": getattr(config, "NEXCODER_URL", "http://127.0.0.1:8200"),
+        "nexdash": getattr(config, "NEXDASH_URL", "http://127.0.0.1:8000"),
+        "nexsupport": getattr(config, "NEXSUPPORT_URL", "http://127.0.0.1:8300"),
+    }
+    base_url = url_destino.strip() or mapa_urls.get(alvo, "")
+    if not base_url:
+        return f"Erro: informe url_destino para o projeto '{alvo}'."
+
+    try:
+        cliente = NexLinkClient("nextor", HttpTransport(base_url))
+        if tipo == "notice":
+            resp = cliente.notify(
+                alvo,
+                acao.strip(),
+                params,
+                context=ctx,
+                correlation_id=correlation_id.strip() or None,
+            )
+        else:
+            resp = cliente.request(
+                alvo,
+                acao.strip(),
+                params,
+                context=ctx,
+                correlation_id=correlation_id.strip() or None,
+            )
+        return json.dumps(resp.model_dump(mode="json"), ensure_ascii=False)
+    except Exception as exc:
+        return f"Erro ao chamar '{alvo}' via NexLink: {exc}"
+
+
 def main():
     construir_servidor().run(transport="stdio")
 
