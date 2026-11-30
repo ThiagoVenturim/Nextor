@@ -274,11 +274,13 @@ O Nextor suporta persistencia de dados plugavel atraves do SQLAlchemy Core, mant
 
 ## Painel GTD no celular
 
-O painel GTD (`/gtd`) e um PWA instalavel com captura rapida, contextos (`@faculdade`, `@casa`,
-`@trabalho`, `@academia`, `@leitura`), proximas acoes, agenda do dia, ordem sugerida do dia a
-partir da agenda e da rotina, e revisao semanal. Os mesmos passos funcionam pelo Telegram
-(`/inbox`, `/ordem`, `/proximas`, `/feito`, `/revisao`). Fora de casa, so pela VPN. Veja
-`docs/PAINEL_GTD.md`.
+O painel GTD (`/gtd`) e um PWA instalavel com captura rapida por texto, voz e foto de listas de
+tarefas (OCR local via Tesseract ou provedor configuravel no `.env`, pedindo confirmacao antes
+de salvar), organizacao automatica no metodo ativo (sugerindo contexto, prazo e projeto),
+contextos (`@faculdade`, `@casa`, `@trabalho`, `@academia`, `@leitura`, `@estudo`), proximas
+acoes, agenda do dia, ordem sugerida do dia a partir da agenda e da rotina, e revisao semanal.
+Os mesmos passos funcionam pelo Telegram (`/inbox`, `/confirmar_ocr`, `/ordem`, `/proximas`,
+`/feito`, `/revisao`) e pelo WhatsApp. Fora de casa, so pela VPN. Veja `docs/PAINEL_GTD.md`.
 
 O mesmo painel troca de metodo a qualquer hora sem perder dados: GTD, PARA, matriz de
 Eisenhower e Kanban pessoal com limite de WIP, com o Pomodoro opcional por cima de qualquer
