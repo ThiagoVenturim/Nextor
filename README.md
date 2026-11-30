@@ -302,6 +302,18 @@ tema (claro ou escuro, com paletas azul, esmeralda, violeta ou ambar). Tokens e 
 ficam so no `.env`; canal sem variavel fica desligado e nada quebra. Passo a passo de cada
 canal em `docs/NOTIFICACOES.md`.
 
+## NexLink: protocolo comum com NexHub, NexCoder, NexDash e NexSupport
+
+O Nextor fala e escuta o protocolo **NexLink** (`nexlink/1` em `nextor/nexlink/`, rota HTTP
+`POST /nexlink` e manifesto `GET /nexlink/manifest`, mais ferramentas MCP `nexlink_manifesto`
+e `nexlink_enviar`). Outros projetos do portfolio podem pedir ao Nextor para capturar ou
+processar tarefas no GTD, consultar a agenda do dia e blocos livres, gravar/ler anotacoes,
+disparar notificacoes multicanal ou consultar o Coach de Estudos, e o Nextor pode chamar os
+demais servicos compartilhando `correlation_id` e `context`. Cada projeto tem token proprio
+e escopos por acao no `.env` (`NEXTOR_NEXLINK_CLIENT_<PROJETO>_TOKEN` e `_SCOPES`), comparados
+em tempo constante e sem segredos em logs. Especificacao completa em `docs/NEXLINK.md` e
+exemplos offline reproduziveis em `examples/nexlink/`.
+
 ## Estado
 
 Ver o diario de construcao e o plano de estudo em `PLANO.md` e a visao do produto em
