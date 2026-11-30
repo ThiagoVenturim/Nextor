@@ -909,6 +909,10 @@ input:checked + .toggle-slider:before {
   opacity: 0;
 }
 
+.barra-pomodoro.oculto {
+  display: none;
+}
+
 /* Matriz de eventos por canal (#46) */
 .tabela-rolavel {
   overflow-x: auto;
