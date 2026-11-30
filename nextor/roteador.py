@@ -335,12 +335,35 @@ def rotear(frase: str, canal: str = "local", id_dispositivo: str | None = None) 
         _registra(frase, "deck")
         return {"intencao": "deck", "resposta": _fazer_deck(m.group(2).strip(" ?."))}
 
-    # GTD e Produtividade Pessoal (Issues #42, #43, #44)
-    m_gtd_captura = re.search(r"^(?:anota|anotar|anote|nova)\s+tarefa\s+(.+)$", limpa, flags=re.IGNORECASE)
+    # GTD e Produtividade Pessoal (Issues #42, #43, #44, #50)
+    if base.strip(" ?.") in ("confirma lista", "confirmar lista", "confirma ocr", "confirmar ocr", "confirma foto", "confirmar foto", "salvar lista da foto") or (
+        base.strip(" ?.") in ("confirma", "confirmar") and _tem_lote_ocr_pendente()
+    ):
+        _registra(frase, "gtd_ocr_confirmar")
+        return {"intencao": "gtd_ocr_confirmar", "resposta": _fazer_gtd_ocr_confirmar()}
+
+    if base.strip(" ?.") in ("cancela lista", "cancelar lista", "cancela ocr", "cancelar ocr", "cancela foto", "cancelar foto"):
+        _registra(frase, "gtd_ocr_cancelar")
+        return {"intencao": "gtd_ocr_cancelar", "resposta": _fazer_gtd_ocr_cancelar()}
+
+    m_gtd_captura = re.search(
+        r"^(?:(?:anota|anotar|anote|nova|captura|capturar)\s+tarefa|(?:anota|anotar|anote)\s+no\s+(?:inbox|gtd))\s*[:,-]?\s*(.+)$",
+        limpa,
+        flags=re.IGNORECASE,
+    )
     if m_gtd_captura:
         tarefa_txt = m_gtd_captura.group(1).strip(" ?.")
         _registra(frase, "gtd_capturar")
         return {"intencao": "gtd_capturar", "resposta": _fazer_gtd_capturar(tarefa_txt)}
+
+    m_gtd_natural = re.search(
+        r"^(?:tenho\s+(?:prova|exame|trabalho|entrega|que\s+\w+)|preciso\s+(?:comprar|entregar|pagar|estudar|fazer|enviar|ligar|resolver)\b)(.*)$",
+        limpa,
+        flags=re.IGNORECASE,
+    )
+    if m_gtd_natural:
+        _registra(frase, "gtd_capturar")
+        return {"intencao": "gtd_capturar", "resposta": _fazer_gtd_capturar(limpa.strip(" ?."))}
 
     if base.strip(" ?.") in ("o que tenho pra hoje", "o que tenho para hoje", "o que eu tenho pra hoje", "o que eu tenho para hoje", "meu dia no gtd", "gtd hoje"):
         _registra(frase, "gtd_dia")
@@ -541,11 +564,44 @@ def rotear(frase: str, canal: str = "local", id_dispositivo: str | None = None) 
     return {"intencao": "conversar", "resposta": _fazer_conversar(limpa or frase)}
 
 
+def _tem_lote_ocr_pendente() -> bool:
+    try:
+        from .gtd import obter_lote_ocr_pendente
+        return obter_lote_ocr_pendente() is not None
+    except Exception:
+        return False
+
+
+def _fazer_gtd_ocr_confirmar() -> str:
+    try:
+        from .gtd import confirmar_lote_ocr
+        res = confirmar_lote_ocr()
+        return res.get("mensagem", "Lista confirmada.")
+    except Exception as e:
+        return f"Nao consegui confirmar a lista de foto: {e}"
+
+
+def _fazer_gtd_ocr_cancelar() -> str:
+    try:
+        from .gtd import descartar_lote_ocr
+        res = descartar_lote_ocr()
+        return res.get("mensagem", "Lista cancelada.")
+    except Exception as e:
+        return f"Nao consegui cancelar a lista de foto: {e}"
+
+
 def _fazer_gtd_capturar(texto: str) -> str:
     try:
-        from .gtd import capturar
-        item = capturar(texto)
-        return f"Anotado na sua caixa de entrada: {item.titulo}."
+        from .gtd import capturar_por_voz
+        res = capturar_por_voz(texto=texto)
+        item = res["item"]
+        sug = res["sugestao"]
+        prazo_txt = f", prazo {sug['prazo']}" if sug.get("prazo") else ""
+        proj_txt = f", projeto '{sug['projeto_nome']}'" if sug.get("projeto_nome") else ""
+        return (
+            f"Anotado na sua caixa de entrada: {item['titulo']}. "
+            f"Sugestao ({sug['metodo_nome']}): {sug['contexto']}{prazo_txt}{proj_txt} -> {sug['coluna_titulo']}."
+        )
     except Exception as e:
         return f"Nao consegui anotar no GTD: {e}"
 
@@ -660,7 +716,17 @@ def _fazer_anotar(texto: str) -> str:
     carimbo = datetime.now().strftime("%Y-%m-%d %H:%M")
     with config.ANOTACOES.open("a", encoding="utf-8") as f:
         f.write(f"- [{carimbo}] {texto}\n")
-    return f"Anotei: {texto}"
+    try:
+        from .gtd import capturar_por_voz
+        res = capturar_por_voz(texto=texto, origem="voz")
+        sug = res.get("sugestao") or {}
+        detalhe = f" (Inbox GTD: {sug.get('contexto', '@qualquer')}"
+        if sug.get("prazo"):
+            detalhe += f", prazo {sug['prazo']}"
+        detalhe += ")"
+        return f"Anotei: {texto}{detalhe}"
+    except Exception:
+        return f"Anotei: {texto}"
 
 
 def _fazer_agenda(quando: str) -> str:

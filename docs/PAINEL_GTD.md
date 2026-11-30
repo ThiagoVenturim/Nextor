@@ -9,8 +9,9 @@ padrao, ou o banco configurado em `docs/DATABASE.md`).
 
 | Passo | No painel (`/gtd`) | No Telegram |
 |-------|--------------------|-------------|
-| Capturar | aba Inbox, campo "Captura Rapida" | `/inbox <texto>` ou qualquer mensagem do chat do dono |
-| Esclarecer e organizar | botao "Esclarecer" de cada item do inbox | - |
+| Capturar (texto e voz) | aba Inbox, campo "Captura Rapida" e botao "Voz" | `/inbox <texto>`, mensagem de voz ou qualquer mensagem do chat do dono |
+| Capturar lista por foto (OCR) | aba Inbox, botao "Foto / OCR" com revisao e confirmacao | enviar foto da lista e confirmar com `/confirmar_ocr` |
+| Esclarecer e organizar | sugestao automatica no Inbox (botao "Aceitar") ou botao "Esclarecer" | sugestao exibida na captura |
 | Contextos | aba Contextos, com o total de acoes por contexto | `/contextos`, `/proximas @casa` |
 | Proximas acoes | aba Visao e aba Contextos, botao "Feito" | `/proximas`, `/feito <codigo>` |
 | Agenda e ordem do dia | aba Visao, bloco "Ordem do Dia" | `/hoje`, `/ordem` |
@@ -20,6 +21,25 @@ padrao, ou o banco configurado em `docs/DATABASE.md`).
 Contextos aceitos: `@faculdade`, `@casa`, `@trabalho`, `@academia`, `@leitura`, `@estudo` e
 `@qualquer`. O codigo usado em `/feito` sao os 6 primeiros caracteres do id, mostrados entre
 colchetes em `/proximas` e `/ordem`.
+
+## Captura por voz, foto (OCR) e organizacao automatica
+
+A captura alimenta o inbox por tres entradas e ja prepara uma sugestao de organizacao:
+
+1. **Voz**: frases faladas no microfone do PC (`nextor/ouvinte.py`), no botao "Voz" do PWA ou
+   em audios do Telegram/WhatsApp ("Anota: comprar caderno", "tenho prova quinta") viram itens
+   no inbox reutilizando a transcricao offline do projeto (Vosk / Whisper).
+2. **Foto de lista de tarefas (OCR)**: tire foto de uma lista escrita (papel, quadro ou print)
+   no PWA, no Telegram ou no WhatsApp. O Nextor le com OCR, separa os itens e mostra uma previa
+   editavel pedindo confirmacao antes de salvar cada item no inbox.
+   - Provedor local de preferencia: Tesseract (`NEXTOR_TESSERACT_CMD`), ou um provedor HTTP /
+     Ollama configuravel no `.env` (`NEXTOR_OCR_PROVEDOR`, `NEXTOR_OCR_URL`,
+     `NEXTOR_OCR_OLLAMA_MODELO`). Se nenhum estiver configurado, o Nextor avisa sem quebrar.
+3. **Organizacao automatica**: o agente `organizar_inbox` sugere contexto (`@faculdade`,
+   `@casa`, `@trabalho`, `@academia`, `@leitura`, `@estudo`), prazo (entendendo "hoje",
+   "amanha", "quinta", datas `DD/MM` ou `YYYY-MM-DD`), projeto ativo e a coluna do metodo de
+   produtividade ativo (GTD, P.A.R.A., Eisenhower ou Kanban). A pessoa aceita com um toque ou
+   ajusta antes de confirmar.
 
 ## Lista de leitura e meta diaria
 
@@ -99,7 +119,13 @@ na URL e recusado.
 
 | Rota | Uso |
 |------|-----|
-| `POST /gtd/capturar` | captura rapida para o inbox |
+| `POST /gtd/capturar` | captura rapida para o inbox com sugestao de organizacao |
+| `POST /gtd/capturar/voz` | captura tarefa falada (texto transcrito ou audio) com sugestao do metodo ativo |
+| `GET /gtd/capturar/ocr/status` | informa se o OCR (Tesseract, HTTP ou Ollama) esta configurado |
+| `POST /gtd/capturar/ocr` | le foto de lista de tarefas por OCR e devolve lote aguardando confirmacao |
+| `POST /gtd/capturar/ocr/confirmar` | confirma e salva os itens da foto no inbox |
+| `POST /gtd/capturar/ocr/cancelar` | descarta a previa de OCR sem salvar |
+| `POST /gtd/organizar` | sugere ou aplica organizacao automatica (contexto, prazo, projeto e coluna) |
 | `POST /gtd/processar` | esclarece um item (proxima, projeto, leitura, aguardando, algum dia, feito, lixo) |
 | `GET /gtd/itens?estado=&contexto=` | lista itens |
 | `GET /gtd/contextos` | numero de proximas acoes por contexto |

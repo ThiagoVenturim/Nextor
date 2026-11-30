@@ -45,6 +45,22 @@ ADAPTADORES_CONHECIDOS: dict[str, dict[str, str]] = {
         "nome": "Cliente MCP (Claude, ChatGPT e outros)",
         "env_token": "MCP_ADAPTADOR_TOKEN",
     },
+    "nexhub": {
+        "nome": "NexHub (Orquestrador NexLink)",
+        "env_token": "NEXTOR_NEXLINK_CLIENT_NEXHUB_TOKEN",
+    },
+    "nexcoder": {
+        "nome": "NexCoder / faccoder (NexLink)",
+        "env_token": "NEXTOR_NEXLINK_CLIENT_NEXCODER_TOKEN",
+    },
+    "nexdash": {
+        "nome": "NexDash / askdash (NexLink)",
+        "env_token": "NEXTOR_NEXLINK_CLIENT_NEXDASH_TOKEN",
+    },
+    "nexsupport": {
+        "nome": "NexSupport / Support Engine (NexLink)",
+        "env_token": "NEXTOR_NEXLINK_CLIENT_NEXSUPPORT_TOKEN",
+    },
 }
 
 _TRAVA = threading.Lock()

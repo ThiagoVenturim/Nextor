@@ -991,6 +991,21 @@ def telegram_webhook_endpoint():
     return jsonify(resultado), status_code
 
 
+@app.post("/v1/whatsapp/webhook")
+def whatsapp_webhook_endpoint():
+    """Webhook para receber mensagens, audios e fotos de listas de tarefas do WhatsApp."""
+    if not autorizado():
+        return jsonify(ok=False, erro="token invalido"), 401
+    dados = request.get_json(silent=True)
+    if not isinstance(dados, dict):
+        return jsonify(ok=False, erro="payload_invalido"), 400
+    from .notificacoes.whatsapp import processar_mensagem_whatsapp
+    res = processar_mensagem_whatsapp(dados)
+    if not res.get("autorizado", True):
+        return jsonify(res), 403
+    return jsonify(res), (200 if res.get("ok") else 400)
+
+
 # --- Adaptador Alexa ----------------------------------------------------------
 
 @app.post("/v1/alexa")
@@ -1835,7 +1850,7 @@ def gtd_capturar_endpoint():
     if not autorizado_gtd():
         return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
     dados = request.get_json(silent=True) or {}
-    titulo = (dados.get("titulo") or "").strip()
+    titulo = (dados.get("titulo") or dados.get("texto") or "").strip()
     if not titulo:
         return jsonify(ok=False, erro="titulo obrigatorio"), 400
 
@@ -1848,7 +1863,185 @@ def gtd_capturar_endpoint():
         prazo=dados.get("prazo"),
         projeto_id=dados.get("projeto_id"),
     )
-    return jsonify(ok=True, item=item.to_dict())
+    sugestao = item.obter_meta("sugestao_organizacao")
+    return jsonify(ok=True, item=item.to_dict(), sugestao=sugestao)
+
+
+@app.post("/gtd/capturar/voz")
+def gtd_capturar_voz_endpoint():
+    """Captura uma tarefa falada (transcricao do navegador ou audio gravado) com sugestao de organizacao (Issue #50)."""
+    if not autorizado_gtd():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+
+    texto = ""
+    audio_bytes = None
+    nota = ""
+    contexto = None
+    prazo = None
+    projeto_id = None
+    aplicar = False
+
+    if "audio" in request.files or "arquivo" in request.files:
+        arq = request.files.get("audio") or request.files.get("arquivo")
+        if arq:
+            audio_bytes = arq.read()
+        texto = (request.form.get("texto") or request.form.get("titulo") or "").strip()
+        nota = (request.form.get("nota") or "").strip()
+        contexto = (request.form.get("contexto") or "").strip() or None
+        prazo = (request.form.get("prazo") or "").strip() or None
+        projeto_id = (request.form.get("projeto_id") or "").strip() or None
+        aplicar = str(request.form.get("aplicar_sugestao", "")).lower() in ("1", "true", "sim")
+    else:
+        dados = request.get_json(silent=True) or {}
+        texto = (dados.get("texto") or dados.get("titulo") or dados.get("frase") or "").strip()
+        audio_bytes = dados.get("audio_base64") or dados.get("audio")
+        nota = (dados.get("nota") or "").strip()
+        contexto = (dados.get("contexto") or "").strip() or None
+        prazo = (dados.get("prazo") or "").strip() or None
+        projeto_id = (dados.get("projeto_id") or "").strip() or None
+        aplicar = bool(dados.get("aplicar_sugestao", False))
+
+    if contexto == "@qualquer":
+        contexto = None
+
+    from .gtd import capturar_por_voz
+    try:
+        res = capturar_por_voz(
+            texto=texto,
+            audio_bytes=audio_bytes,
+            nota=nota,
+            contexto=contexto,
+            prazo=prazo,
+            projeto_id=projeto_id,
+            aplicar_sugestao_automatica=aplicar,
+            origem="voz",
+        )
+        return jsonify(**res), 200
+    except ValueError as e:
+        return jsonify(ok=False, erro=str(e)), 400
+
+
+@app.get("/gtd/capturar/ocr/status")
+def gtd_ocr_status_endpoint():
+    """Informa se o provedor de OCR esta configurado e pronto para ler listas de tarefas."""
+    if not autorizado_gtd():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    from .gtd import status_ocr
+    return jsonify(ok=True, **status_ocr())
+
+
+@app.post("/gtd/capturar/ocr")
+def gtd_capturar_ocr_endpoint():
+    """Recebe foto de lista de tarefas (upload ou base64), le com OCR, separa os itens e pede confirmacao."""
+    if not autorizado_gtd():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+
+    imagem_bytes = None
+    texto_ocr = None
+    motor = None
+
+    if "imagem" in request.files or "foto" in request.files or "arquivo" in request.files:
+        arq = request.files.get("imagem") or request.files.get("foto") or request.files.get("arquivo")
+        if arq:
+            imagem_bytes = arq.read()
+        texto_ocr = (request.form.get("texto_ocr") or "").strip() or None
+        motor = (request.form.get("motor") or "").strip() or None
+    else:
+        dados = request.get_json(silent=True) or {}
+        imagem_bytes = dados.get("imagem_base64") or dados.get("imagem") or dados.get("foto")
+        texto_ocr = (dados.get("texto_ocr") or "").strip() or None
+        motor = (dados.get("motor") or "").strip() or None
+
+    from .gtd import extrair_lista_de_foto
+    res = extrair_lista_de_foto(
+        imagem_bytes=imagem_bytes,
+        texto_ocr=texto_ocr,
+        motor=motor,
+        origem="pwa_foto",
+    )
+    return jsonify(**res), 200
+
+
+@app.post("/gtd/capturar/ocr/confirmar")
+def gtd_capturar_ocr_confirmar_endpoint():
+    """Confirma e salva no inbox os itens extraidos por OCR (permitindo editar contexto, prazo e projeto)."""
+    if not autorizado_gtd():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    dados = request.get_json(silent=True) or {}
+    lote_id = (dados.get("lote_id") or "").strip() or None
+    itens = dados.get("itens") if isinstance(dados.get("itens"), list) else None
+    indices = dados.get("indices") if isinstance(dados.get("indices"), list) else None
+    aplicar_org = bool(dados.get("aplicar_organizacao", False))
+
+    from .gtd import confirmar_lote_ocr
+    res = confirmar_lote_ocr(
+        lote_id=lote_id,
+        itens_confirmados=itens,
+        indices_selecionados=indices,
+        aplicar_organizacao=aplicar_org,
+    )
+    status = 200 if res.get("ok") else 400
+    return jsonify(**res), status
+
+
+@app.post("/gtd/capturar/ocr/cancelar")
+def gtd_capturar_ocr_cancelar_endpoint():
+    """Descarta um lote de OCR pendente sem salvar itens."""
+    if not autorizado_gtd():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    dados = request.get_json(silent=True) or {}
+    lote_id = (dados.get("lote_id") or "").strip() or None
+    from .gtd import descartar_lote_ocr
+    res = descartar_lote_ocr(lote_id=lote_id)
+    return jsonify(**res), 200
+
+
+@app.post("/gtd/organizar")
+def gtd_organizar_endpoint():
+    """Sugere ou aplica organizacao automatica (contexto, prazo, projeto e metodo ativo) a um item ou texto."""
+    if not autorizado_gtd():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    dados = request.get_json(silent=True) or {}
+    item_id = (dados.get("item_id") or dados.get("id") or "").strip()
+    titulo = (dados.get("titulo") or dados.get("texto") or "").strip()
+    aplicar = bool(dados.get("aplicar", False))
+
+    from .gtd import ArmazenamentoGTD, aplicar_organizacao_item, sugerir_organizacao
+    banco = ArmazenamentoGTD()
+
+    if item_id and aplicar:
+        try:
+            res = aplicar_organizacao_item(
+                item_id=item_id,
+                aceitar_sugestao=bool(dados.get("aceitar_sugestao", True)),
+                contexto=dados.get("contexto"),
+                prazo=dados.get("prazo"),
+                projeto_id=dados.get("projeto_id"),
+                energia=dados.get("energia"),
+                coluna=dados.get("coluna"),
+                estado=dados.get("estado"),
+                titulo=dados.get("titulo"),
+                nota=dados.get("nota"),
+                db=banco,
+            )
+            return jsonify(**res), 200
+        except ValueError as e:
+            return jsonify(ok=False, erro=str(e)), 404
+        except Exception as e:
+            return jsonify(ok=False, erro=str(e)), 400
+
+    alvo = None
+    if item_id:
+        alvo = banco.obter_item(item_id)
+        if alvo is None:
+            return jsonify(ok=False, erro="item nao encontrado"), 404
+    elif titulo:
+        alvo = titulo
+    else:
+        return jsonify(ok=False, erro="informe item_id ou titulo"), 400
+
+    sug = sugerir_organizacao(alvo, db=banco)
+    return jsonify(ok=True, sugestao=sug), 200
 
 
 @app.post("/gtd/processar")
@@ -3095,6 +3288,72 @@ def nexvoice_encerrar_endpoint():
         return jsonify(**res), 200
     except ValueError as e:
         return jsonify(ok=False, erro=str(e)), 400
+
+
+# ============================================================================
+# Protocolo NexLink (nexlink/1 - Issue #48)
+# ============================================================================
+
+@app.before_request
+def restringe_rede_nexlink():
+    """Rotas do protocolo NexLink so respondem na rede local ou VPN privada."""
+    endpoint = request.endpoint or ""
+    if not endpoint.startswith("nexlink_"):
+        return None
+    from . import dispositivos
+    if dispositivos.endereco_permitido(request.remote_addr, config.REDES_PERMITIDAS):
+        return None
+    from .nexlink import ErrorCode, Reply
+    reply = Reply(
+        sender="nextor",
+        status="error",
+        error={"code": ErrorCode.FORBIDDEN, "message": "NexLink is available only on the local network or VPN."},
+    )
+    return jsonify(reply.model_dump(mode="json")), 403
+
+
+@app.post("/nexlink")
+@app.post("/v1/nexlink")
+def nexlink_endpoint():
+    """Ponto de entrada HTTP do protocolo NexLink (`POST /nexlink`)."""
+    from .nexlink import build_nextor_server, handle_http_post
+    servidor = getattr(app, "nexlink_server", None) or build_nextor_server()
+    max_bytes = getattr(app, "nexlink_max_body_bytes", 5_000_000)
+    corpo, status_http = handle_http_post(
+        raw_body=request.get_data(),
+        headers=dict(request.headers),
+        server=servidor,
+        max_body_bytes=max_bytes,
+    )
+    return jsonify(corpo), status_http
+
+
+@app.get("/nexlink/manifest")
+@app.get("/v1/nexlink/manifest")
+def nexlink_manifest_endpoint():
+    """Retorna o manifesto NexLink do Nextor para descoberta pelo NexHub ou clientes autenticados."""
+    from .nexlink import ErrorCode, Reply, build_nextor_server, extract_request_token
+    servidor = getattr(app, "nexlink_server", None) or build_nextor_server()
+    token = extract_request_token(headers=dict(request.headers), args=dict(request.args))
+    eh_mestre = autorizado()
+    if not eh_mestre:
+        sender = (request.headers.get("X-NexLink-Sender") or request.args.get("sender") or "").strip().lower()
+        autenticado = False
+        if sender:
+            autenticado = servidor.registry.authenticate(sender, token) is not None
+        else:
+            for nome in servidor.registry.names:
+                if servidor.registry.authenticate(nome, token) is not None:
+                    autenticado = True
+                    break
+        if not autenticado:
+            reply = Reply(
+                sender=servidor.project,
+                status="error",
+                error={"code": ErrorCode.UNAUTHORIZED, "message": "Missing or invalid token."},
+            )
+            return jsonify(reply.model_dump(mode="json")), 401
+    return jsonify(servidor.manifest().model_dump(mode="json")), 200
 
 
 def main():

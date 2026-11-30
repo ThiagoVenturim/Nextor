@@ -104,6 +104,13 @@ SIRI_ADAPTADOR_TOKEN = os.getenv("SIRI_ADAPTADOR_TOKEN", "").strip()
 GOOGLE_ADAPTADOR_TOKEN = os.getenv("GOOGLE_ADAPTADOR_TOKEN", "").strip()
 MCP_ADAPTADOR_TOKEN = os.getenv("MCP_ADAPTADOR_TOKEN", "").strip()
 
+# Protocolo NexLink (Issue #48): URLs locais opcionais dos outros projetos do portfolio.
+# Tokens ficam em NEXTOR_NEXLINK_CLIENT_<PROJETO>_TOKEN e NEXTOR_NEXLINK_TOKEN_<PROJETO> no .env.
+NEXHUB_URL = os.getenv("NEXTOR_NEXLINK_URL_NEXHUB", "http://127.0.0.1:8100").rstrip("/")
+NEXCODER_URL = os.getenv("NEXTOR_NEXLINK_URL_NEXCODER", "http://127.0.0.1:8200").rstrip("/")
+NEXDASH_URL = os.getenv("NEXTOR_NEXLINK_URL_NEXDASH", "http://127.0.0.1:8000").rstrip("/")
+NEXSUPPORT_URL = os.getenv("NEXTOR_NEXLINK_URL_NEXSUPPORT", "http://127.0.0.1:8300").rstrip("/")
+
 # Telegram
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_USUARIOS_AUTORIZADOS = os.getenv("TELEGRAM_USUARIOS_AUTORIZADOS", "").strip()
@@ -157,6 +164,14 @@ NOTION_DB_PROJETOS = os.getenv("NOTION_DB_PROJETOS", "").strip()
 # Segredo do webhook do GitHub (Issue #42): valida X-Hub-Signature-256 em tempo constante.
 GITHUB_WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "").strip()
 TELEGRAM_DONO_CHAT_ID = os.getenv("TELEGRAM_DONO_CHAT_ID", "").strip()
+
+# Captura por foto / OCR de listas de tarefas (Issue #50): tesseract local ou provedor no .env.
+OCR_PROVEDOR = os.getenv("NEXTOR_OCR_PROVEDOR", "auto").strip().lower()
+TESSERACT_CMD = os.getenv("NEXTOR_TESSERACT_CMD", "").strip()
+OCR_IDIOMA = os.getenv("NEXTOR_OCR_IDIOMA", "por+eng").strip()
+OCR_URL = os.getenv("NEXTOR_OCR_URL", "").strip()
+OCR_TOKEN = os.getenv("NEXTOR_OCR_TOKEN", "").strip()
+OCR_OLLAMA_MODELO = os.getenv("NEXTOR_OCR_OLLAMA_MODELO", "").strip()
 
 # Notificacoes multicanal (Issue #46): segredos so no .env, nunca no repositorio nem em log.
 DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "").strip()

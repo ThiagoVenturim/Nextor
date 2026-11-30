@@ -274,11 +274,13 @@ O Nextor suporta persistencia de dados plugavel atraves do SQLAlchemy Core, mant
 
 ## Painel GTD no celular
 
-O painel GTD (`/gtd`) e um PWA instalavel com captura rapida, contextos (`@faculdade`, `@casa`,
-`@trabalho`, `@academia`, `@leitura`), proximas acoes, agenda do dia, ordem sugerida do dia a
-partir da agenda e da rotina, e revisao semanal. Os mesmos passos funcionam pelo Telegram
-(`/inbox`, `/ordem`, `/proximas`, `/feito`, `/revisao`). Fora de casa, so pela VPN. Veja
-`docs/PAINEL_GTD.md`.
+O painel GTD (`/gtd`) e um PWA instalavel com captura rapida por texto, voz e foto de listas de
+tarefas (OCR local via Tesseract ou provedor configuravel no `.env`, pedindo confirmacao antes
+de salvar), organizacao automatica no metodo ativo (sugerindo contexto, prazo e projeto),
+contextos (`@faculdade`, `@casa`, `@trabalho`, `@academia`, `@leitura`, `@estudo`), proximas
+acoes, agenda do dia, ordem sugerida do dia a partir da agenda e da rotina, e revisao semanal.
+Os mesmos passos funcionam pelo Telegram (`/inbox`, `/confirmar_ocr`, `/ordem`, `/proximas`,
+`/feito`, `/revisao`) e pelo WhatsApp. Fora de casa, so pela VPN. Veja `docs/PAINEL_GTD.md`.
 
 O mesmo painel troca de metodo a qualquer hora sem perder dados: GTD, PARA, matriz de
 Eisenhower e Kanban pessoal com limite de WIP, com o Pomodoro opcional por cima de qualquer
@@ -301,6 +303,18 @@ voce escolhe os canais ativos, quais eventos vao para cada canal, o horario de s
 tema (claro ou escuro, com paletas azul, esmeralda, violeta ou ambar). Tokens e webhooks
 ficam so no `.env`; canal sem variavel fica desligado e nada quebra. Passo a passo de cada
 canal em `docs/NOTIFICACOES.md`.
+
+## NexLink: protocolo comum com NexHub, NexCoder, NexDash e NexSupport
+
+O Nextor fala e escuta o protocolo **NexLink** (`nexlink/1` em `nextor/nexlink/`, rota HTTP
+`POST /nexlink` e manifesto `GET /nexlink/manifest`, mais ferramentas MCP `nexlink_manifesto`
+e `nexlink_enviar`). Outros projetos do portfolio podem pedir ao Nextor para capturar ou
+processar tarefas no GTD, consultar a agenda do dia e blocos livres, gravar/ler anotacoes,
+disparar notificacoes multicanal ou consultar o Coach de Estudos, e o Nextor pode chamar os
+demais servicos compartilhando `correlation_id` e `context`. Cada projeto tem token proprio
+e escopos por acao no `.env` (`NEXTOR_NEXLINK_CLIENT_<PROJETO>_TOKEN` e `_SCOPES`), comparados
+em tempo constante e sem segredos em logs. Especificacao completa em `docs/NEXLINK.md` e
+exemplos offline reproduziveis em `examples/nexlink/`.
 
 ## Estado
 
