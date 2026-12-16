@@ -6,6 +6,9 @@ __pycache__/
 # Segredos e dados pessoais (nao versionar)
 .env
 anotacoes.md
+curriculo.json
+curriculo_*.json
+carreira.db
 
 # Audio gerado
 *.mp3

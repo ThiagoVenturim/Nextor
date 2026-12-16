@@ -28,6 +28,7 @@ nextor/                 pacote principal (o codigo)
   servico.py            API HTTP local (Flask) + /v1/assistente + painel web + token
   nexread/              tradutor de artigo/pagina ao vivo com marcacao, gravacao e conversa com IA
   nexvoice/             tradutor de audio ao vivo para videos e reunioes bidirecionais (Whisper + LLM local + Piper)
+  carreira/             curriculo versionado local, busca legitima de vagas, candidatura com confirmacao e trilha no coach
 scripts/
   setup.py              configuracao de primeira vez (escreve o .env)
   agendar_rotina.ps1    agenda a rotina diaria no Windows

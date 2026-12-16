@@ -20,6 +20,7 @@ EVENTOS_PERMITIDOS = (
     "pomodoro_fim",
     "reuniao_lembrete",
     "reuniao_inicio",
+    "carreira_acompanhamento",
 )
 
 CANAIS_CONHECIDOS = ("telegram", "discord", "whatsapp", "webpush", "voz")

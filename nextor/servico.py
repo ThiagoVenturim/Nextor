@@ -3291,6 +3291,291 @@ def nexvoice_encerrar_endpoint():
 
 
 # ============================================================================
+# Carreira: Curriculo, Busca de Emprego, Candidatura com Confirmacao e Trilha (#58)
+# ============================================================================
+
+def autorizado_carreira() -> bool:
+    """Verifica autenticacao estrita via header em tempo constante para rotas de Carreira."""
+    return autorizado_gtd()
+
+
+@app.route("/carreira/curriculos", methods=["GET", "POST"])
+def carreira_curriculos_endpoint():
+    if not autorizado_carreira():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    from .carreira import cadastrar_curriculo, listar_versoes_curriculo
+
+    if request.method == "GET":
+        vaga_alvo_id = request.args.get("vaga_alvo_id") or None
+        incluir_pii = str(request.args.get("incluir_dados_pessoais", "false")).lower() in ("1", "true", "sim")
+        versoes = listar_versoes_curriculo(vaga_alvo_id=vaga_alvo_id)
+        return jsonify(ok=True, curriculos=[c.to_dict(incluir_dados_pessoais=incluir_pii) for c in versoes])
+
+    dados = request.get_json(silent=True) or {}
+    titulo = (dados.get("titulo_profissional") or "").strip()
+    if not titulo:
+        return jsonify(ok=False, erro="titulo_profissional e obrigatorio"), 400
+
+    cv = cadastrar_curriculo(
+        titulo_profissional=titulo,
+        resumo=dados.get("resumo", ""),
+        habilidades=dados.get("habilidades"),
+        experiencias=dados.get("experiencias"),
+        formacoes=dados.get("formacoes"),
+        idiomas=dados.get("idiomas"),
+        certificacoes=dados.get("certificacoes"),
+        links=dados.get("links"),
+        area=dados.get("area", ""),
+        senioridade=dados.get("senioridade", "pleno"),
+        localizacao=dados.get("localizacao", ""),
+        nome_completo=dados.get("nome_completo", ""),
+        contato_local=dados.get("contato_local", ""),
+        rotulo_versao=dados.get("rotulo_versao", "base"),
+    )
+    return jsonify(ok=True, curriculo=cv.to_dict(incluir_dados_pessoais=False)), 201
+
+
+@app.get("/carreira/curriculos/atual")
+def carreira_curriculo_atual_endpoint():
+    if not autorizado_carreira():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    from .carreira import obter_curriculo_atual
+
+    apenas_base = str(request.args.get("apenas_base", "false")).lower() in ("1", "true", "sim")
+    incluir_pii = str(request.args.get("incluir_dados_pessoais", "false")).lower() in ("1", "true", "sim")
+    cv = obter_curriculo_atual(apenas_base=apenas_base)
+    if cv is None:
+        return jsonify(ok=False, erro="nenhum curriculo cadastrado"), 404
+    return jsonify(ok=True, curriculo=cv.to_dict(incluir_dados_pessoais=incluir_pii))
+
+
+@app.post("/carreira/curriculos/melhorias")
+def carreira_curriculo_melhorias_endpoint():
+    if not autorizado_carreira():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    from .carreira import sugerir_melhorias_curriculo
+
+    dados = request.get_json(silent=True) or {}
+    usar_ia = bool(dados.get("usar_ia", False))
+    try:
+        sug = sugerir_melhorias_curriculo(
+            curriculo=dados.get("curriculo_id") or None,
+            vaga=dados.get("vaga_id") or None,
+            usar_ia=usar_ia,
+        )
+        return jsonify(ok=True, sugestoes=sug.to_dict())
+    except ValueError as e:
+        return jsonify(ok=False, erro=str(e)), 400
+
+
+@app.post("/carreira/curriculos/versao-vaga")
+def carreira_curriculo_versao_vaga_endpoint():
+    if not autorizado_carreira():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    from .carreira import gerar_versao_curriculo_para_vaga
+
+    dados = request.get_json(silent=True) or {}
+    vaga_id = (dados.get("vaga_id") or "").strip()
+    if not vaga_id:
+        return jsonify(ok=False, erro="vaga_id e obrigatorio"), 400
+    try:
+        cv = gerar_versao_curriculo_para_vaga(
+            vaga=vaga_id,
+            curriculo_base=dados.get("curriculo_id") or None,
+        )
+        return jsonify(ok=True, curriculo=cv.to_dict(incluir_dados_pessoais=False)), 201
+    except ValueError as e:
+        return jsonify(ok=False, erro=str(e)), 400
+
+
+@app.route("/carreira/vagas", methods=["GET", "POST"])
+def carreira_vagas_endpoint():
+    if not autorizado_carreira():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    from .carreira import buscar_vagas, importar_vaga
+
+    if request.method == "GET":
+        try:
+            limite = max(1, min(100, int(request.args.get("limite", 20))))
+        except (ValueError, TypeError):
+            limite = 20
+        res = buscar_vagas(
+            area=request.args.get("area", ""),
+            senioridade=request.args.get("senioridade", ""),
+            localizacao=request.args.get("localizacao", ""),
+            modalidade=request.args.get("modalidade", ""),
+            plataformas=request.args.get("plataforma") or request.args.get("plataformas") or None,
+            limite=limite,
+        )
+        return jsonify(ok=True, **res)
+
+    dados = request.get_json(silent=True) or {}
+    titulo = (dados.get("titulo") or "").strip()
+    empresa = (dados.get("empresa") or "").strip()
+    if not titulo or not empresa:
+        return jsonify(ok=False, erro="titulo e empresa sao obrigatorios"), 400
+
+    vaga = importar_vaga(
+        titulo=titulo,
+        empresa=empresa,
+        plataforma=dados.get("plataforma", "outra"),
+        area=dados.get("area", ""),
+        senioridade=dados.get("senioridade", ""),
+        localizacao=dados.get("localizacao", "Remoto"),
+        modalidade=dados.get("modalidade", ""),
+        descricao=dados.get("descricao", ""),
+        requisitos=dados.get("requisitos"),
+        diferenciais=dados.get("diferenciais"),
+        url=dados.get("url", ""),
+        permite_candidatura_api=dados.get("permite_candidatura_api"),
+        faixa_salarial=dados.get("faixa_salarial", ""),
+    )
+    return jsonify(ok=True, vaga=vaga.to_dict()), 201
+
+
+@app.route("/carreira/candidaturas", methods=["GET", "POST"])
+def carreira_candidaturas_endpoint():
+    if not autorizado_carreira():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    from .carreira import ArmazenamentoCarreira, ErroConfirmacaoCandidatura, preparar_candidatura
+
+    if request.method == "GET":
+        banco = ArmazenamentoCarreira()
+        estado = request.args.get("estado") or None
+        cands = [c.to_dict() for c in banco.listar_candidaturas(estado=estado)]
+        saida = {"ok": True, "candidaturas": cands}
+        if str(request.args.get("historico", "false")).lower() in ("1", "true", "sim"):
+            saida["historico_envios"] = banco.listar_historico_envios()
+        return jsonify(**saida)
+
+    dados = request.get_json(silent=True) or {}
+    vaga_id = (dados.get("vaga_id") or "").strip()
+    if not vaga_id:
+        return jsonify(ok=False, erro="vaga_id e obrigatorio"), 400
+
+    try:
+        res = preparar_candidatura(
+            vaga=vaga_id,
+            curriculo=dados.get("curriculo_id") or None,
+            carta_apresentacao=dados.get("carta_apresentacao", ""),
+            notas=dados.get("notas", ""),
+            gerar_versao_adaptada=bool(dados.get("gerar_versao_adaptada", True)),
+        )
+        return jsonify(**res), 201
+    except ErroConfirmacaoCandidatura as e:
+        return jsonify(ok=False, erro="politica_candidatura", mensagem=str(e)), 403
+    except ValueError as e:
+        return jsonify(ok=False, erro=str(e)), 400
+
+
+@app.post("/carreira/candidaturas/<candidatura_id>/confirmar")
+def carreira_confirmar_candidatura_endpoint(candidatura_id: str):
+    if not autorizado_carreira():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    from .carreira import ErroConfirmacaoCandidatura, confirmar_candidatura
+
+    dados = request.get_json(silent=True) or {}
+    confirmado_raw = dados.get("confirmado", False)
+    confirmado = confirmado_raw is True or (
+        isinstance(confirmado_raw, str) and confirmado_raw.strip().lower() in ("true", "1", "sim")
+    )
+    codigo = str(dados.get("codigo_confirmacao") or "").strip()
+
+    try:
+        res = confirmar_candidatura(
+            candidatura_id=candidatura_id,
+            codigo_confirmacao=codigo,
+            confirmado=confirmado,
+            integrar_gtd=bool(dados.get("integrar_gtd", True)),
+            notificar_canais=bool(dados.get("notificar_canais", False)),
+        )
+        return jsonify(**res), 200
+    except ErroConfirmacaoCandidatura as e:
+        return jsonify(ok=False, erro="confirmacao_obrigatoria", mensagem=str(e)), 403
+    except ValueError as e:
+        return jsonify(ok=False, erro=str(e)), 404
+
+
+@app.post("/carreira/candidaturas/<candidatura_id>/cancelar")
+def carreira_cancelar_candidatura_endpoint(candidatura_id: str):
+    if not autorizado_carreira():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    from .carreira import cancelar_candidatura
+
+    try:
+        cand = cancelar_candidatura(candidatura_id=candidatura_id)
+        return jsonify(ok=True, candidatura=cand.to_dict())
+    except ValueError as e:
+        return jsonify(ok=False, erro=str(e)), 404
+
+
+@app.patch("/carreira/candidaturas/<candidatura_id>")
+def carreira_atualizar_candidatura_endpoint(candidatura_id: str):
+    if not autorizado_carreira():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    from .carreira import ErroConfirmacaoCandidatura, atualizar_estado_candidatura
+
+    dados = request.get_json(silent=True) or {}
+    novo_estado = (dados.get("estado") or "").strip()
+    if not novo_estado:
+        return jsonify(ok=False, erro="estado e obrigatorio"), 400
+    try:
+        cand = atualizar_estado_candidatura(
+            candidatura_id=candidatura_id,
+            novo_estado=novo_estado,
+            notas=dados.get("notas", ""),
+        )
+        return jsonify(ok=True, candidatura=cand.to_dict())
+    except ErroConfirmacaoCandidatura as e:
+        return jsonify(ok=False, erro="confirmacao_obrigatoria", mensagem=str(e)), 403
+    except ValueError as e:
+        return jsonify(ok=False, erro=str(e)), 400
+
+
+@app.get("/carreira/lacunas")
+def carreira_lacunas_endpoint():
+    if not autorizado_carreira():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    from .carreira import identificar_lacunas_habilidade
+
+    vagas_ids = request.args.get("vagas_ids") or None
+    curriculo_id = request.args.get("curriculo_id") or None
+    lacunas = identificar_lacunas_habilidade(curriculo=curriculo_id, vagas=vagas_ids)
+    return jsonify(ok=True, lacunas=[lac.to_dict() for lac in lacunas])
+
+
+@app.post("/carreira/trilha-melhoria")
+def carreira_trilha_melhoria_endpoint():
+    if not autorizado_carreira():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    from .carreira import criar_trilha_melhoria_carreira
+
+    dados = request.get_json(silent=True) or {}
+    dias_semana = int(dados.get("dias_semana", 5))
+    minutos_dia = int(dados.get("minutos_dia", 30))
+    res = criar_trilha_melhoria_carreira(
+        curriculo=dados.get("curriculo_id") or None,
+        vagas=dados.get("vagas_ids") or None,
+        titulo_trilha=dados.get("titulo_trilha", ""),
+        ritmo={"dias_semana": dias_semana, "minutos_dia": minutos_dia},
+        criar_plano_estudo=bool(dados.get("criar_plano_estudo", True)),
+        integrar_gtd=bool(dados.get("integrar_gtd", True)),
+    )
+    status = 201 if res.get("trilha") else 200
+    return jsonify(**res), status
+
+
+@app.post("/carreira/lembretes")
+def carreira_lembretes_endpoint():
+    if not autorizado_carreira():
+        return jsonify(ok=False, erro="token invalido ou ausente no header"), 401
+    from .carreira import enviar_lembretes_carreira
+
+    res = enviar_lembretes_carreira()
+    return jsonify(ok=True, **res)
+
+
+# ============================================================================
 # Protocolo NexLink (nexlink/1 - Issue #48)
 # ============================================================================
 
