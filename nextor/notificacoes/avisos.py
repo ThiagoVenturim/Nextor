@@ -106,10 +106,21 @@ def avisar_prs_para_revisar(
     return _resultado("pr_para_revisar", res, len(novos))
 
 
+def avisar_carreira_acompanhamento(
+    db: Any = None,
+    notificador: Optional[Notificador] = None,
+) -> Dict[str, Any]:
+    """Envia lembrete de candidaturas aguardando confirmacao, entrevistas e retornos."""
+    from ..carreira.candidatura import enviar_lembretes_carreira
+
+    return enviar_lembretes_carreira(db=db, notificador=notificador)
+
+
 AVISOS = {
     "agenda_do_dia": avisar_agenda_do_dia,
     "tarefa_atrasada": avisar_tarefas_atrasadas,
     "pr_para_revisar": avisar_prs_para_revisar,
+    "carreira_acompanhamento": avisar_carreira_acompanhamento,
 }
 
 

@@ -25,8 +25,12 @@ def _limpa(frase: str) -> str:
 
 def _registra(frase: str, intencao: str) -> None:
     try:
+        texto = frase
+        if intencao.startswith("carreira_"):
+            from .carreira.modelos import sanitizar_texto_pessoal
+            texto = sanitizar_texto_pessoal(frase)
         with config.LOG_COMANDOS.open("a", encoding="utf-8") as f:
-            f.write(f"{datetime.now().isoformat(timespec='seconds')}\t{intencao}\t{frase}\n")
+            f.write(f"{datetime.now().isoformat(timespec='seconds')}\t{intencao}\t{texto}\n")
     except Exception:
         pass
 
@@ -389,6 +393,89 @@ def rotear(frase: str, canal: str = "local", id_dispositivo: str | None = None) 
     if any(k in base for k in ("meu progresso no estudo", "meu progresso nos estudos", "meu streak de estudo", "pontos no estudo")):
         _registra(frase, "coach_progresso")
         return {"intencao": "coach_progresso", "resposta": _fazer_coach_progresso()}
+
+    # Carreira: curriculo, busca de emprego, candidatura com confirmacao e trilha de melhoria (Issue #58)
+    m_car_conf = re.search(
+        r"^(?:confirma|confirmar)\s+candidatura(?:\s+([\w-]+))?(?:\s+(?:com\s+codigo|codigo)\s+([\w-]+)|\s+(conf-[\w-]+))?[ ?.]*$",
+        base.strip(),
+        flags=re.IGNORECASE,
+    )
+    if m_car_conf:
+        alvo_ou_cod = (m_car_conf.group(1) or "").strip()
+        cod_exp = (m_car_conf.group(2) or m_car_conf.group(3) or "").strip()
+        if alvo_ou_cod.startswith("conf-") and not cod_exp:
+            cod_exp, alvo_ou_cod = alvo_ou_cod, ""
+        _registra(frase, "carreira_confirmar_candidatura")
+        return {
+            "intencao": "carreira_confirmar_candidatura",
+            "resposta": _fazer_carreira_confirmar_candidatura(candidatura_id=alvo_ou_cod, codigo=cod_exp),
+        }
+
+    m_car_canc = re.search(
+        r"^(?:cancela|cancelar)\s+candidatura(?:\s+([\w-]+))?[ ?.]*$",
+        base.strip(),
+        flags=re.IGNORECASE,
+    )
+    if m_car_canc:
+        _registra(frase, "carreira_cancelar_candidatura")
+        return {
+            "intencao": "carreira_cancelar_candidatura",
+            "resposta": _fazer_carreira_cancelar_candidatura((m_car_canc.group(1) or "").strip()),
+        }
+
+    m_car_prep = re.search(
+        r"^(?:preparar\s+candidatura|candidatar|me\s+candidatar)\s+(?:para\s+|na\s+|a\s+)?(?:vaga\s+)?([\w-]+)[ ?.]*$",
+        base.strip(),
+        flags=re.IGNORECASE,
+    )
+    if m_car_prep:
+        _registra(frase, "carreira_preparar_candidatura")
+        return {
+            "intencao": "carreira_preparar_candidatura",
+            "resposta": _fazer_carreira_preparar_candidatura(m_car_prep.group(1).strip()),
+        }
+
+    if any(
+        k in base
+        for k in (
+            "o que aprender para melhorar o curriculo",
+            "o que aprender para melhorar meu curriculo",
+            "lacunas do meu curriculo",
+            "lacunas de habilidade",
+            "trilha de melhoria do curriculo",
+            "trilha de melhoria de carreira",
+        )
+    ):
+        _registra(frase, "carreira_trilha_melhoria")
+        return {"intencao": "carreira_trilha_melhoria", "resposta": _fazer_carreira_trilha_melhoria()}
+
+    if any(
+        k in base
+        for k in (
+            "melhorar meu curriculo",
+            "melhorias no meu curriculo",
+            "sugerir melhorias no curriculo",
+            "sugerir melhorias no meu curriculo",
+            "analisar meu curriculo",
+            "avaliar meu curriculo",
+        )
+    ):
+        _registra(frase, "carreira_melhorias_cv")
+        return {"intencao": "carreira_melhorias_cv", "resposta": _fazer_carreira_melhorias_cv()}
+
+    m_car_vagas = re.search(
+        r"^(?:buscar|busca|procurar|procura|listar|ver)\s+vagas?(?:\s+de\s+emprego)?(?:\s+(?:de|para|em)\s+(.+))?[ ?.]*$",
+        limpa.strip(),
+        flags=re.IGNORECASE,
+    )
+    if m_car_vagas:
+        area_vaga = (m_car_vagas.group(1) or "").strip(" ?.")
+        _registra(frase, "carreira_buscar_vagas")
+        return {"intencao": "carreira_buscar_vagas", "resposta": _fazer_carreira_buscar_vagas(area=area_vaga)}
+
+    if any(k in base for k in ("minhas candidaturas", "listar candidaturas", "status das candidaturas")):
+        _registra(frase, "carreira_listar_candidaturas")
+        return {"intencao": "carreira_listar_candidaturas", "resposta": _fazer_carreira_listar_candidaturas()}
 
     for p in PALAVRAS_ANOTAR:
         if base.startswith(p) or f" {p} " in f" {base} ":
@@ -1326,6 +1413,102 @@ def _fazer_nexvoice_encerrar() -> str:
         return f"Sessao NexVoice '{s.get('titulo', '')}' encerrada com {len(s.get('trechos') or [])} trechos traduzidos."
     except Exception as e:
         return f"Nao consegui encerrar o NexVoice: {e}"
+
+
+def _fazer_carreira_melhorias_cv() -> str:
+    try:
+        from .carreira import sugerir_melhorias_curriculo
+        sug = sugerir_melhorias_curriculo(usar_ia=False)
+        return (
+            f"Pontuacao ATS do seu curriculo: {sug.pontuacao_ats} de 100. "
+            f"{sug.sugestoes_resultados_numericos[0]} {sug.verbos_acao_sugeridos[0]}"
+        )
+    except Exception as e:
+        return f"Nao consegui analisar o curriculo agora: {e}"
+
+
+def _fazer_carreira_buscar_vagas(area: str = "") -> str:
+    try:
+        from .carreira import buscar_vagas
+        res = buscar_vagas(area=area, limite=5)
+        vagas = res.get("vagas") or []
+        if not vagas:
+            return f"Nenhuma vaga encontrada{f' para {area}' if area else ''}."
+        itens = [
+            f"{v['titulo']} na {v['empresa']} ({v['aderencia']['aderencia_percentual']}% de aderencia, ID {v['id']})"
+            for v in vagas[:3]
+        ]
+        return f"Encontrei {len(vagas)} vaga(s): " + "; ".join(itens) + "."
+    except Exception as e:
+        return f"Nao consegui buscar vagas agora: {e}"
+
+
+def _fazer_carreira_preparar_candidatura(vaga_id: str) -> str:
+    try:
+        from .carreira import preparar_candidatura
+        res = preparar_candidatura(vaga=vaga_id)
+        return res["mensagem"]
+    except Exception as e:
+        return f"Nao foi possivel preparar a candidatura: {e}"
+
+
+def _fazer_carreira_confirmar_candidatura(candidatura_id: str = "", codigo: str = "") -> str:
+    try:
+        from .carreira import ArmazenamentoCarreira, confirmar_candidatura
+        banco = ArmazenamentoCarreira()
+        cid = candidatura_id
+        if not cid:
+            pend = banco.obter_ultima_candidatura_pendente()
+            if not pend:
+                return "Nenhuma candidatura pendente de confirmacao."
+            cid = pend.id
+        if not codigo:
+            return (
+                f"Para enviar a candidatura {cid}, informe explicitamente o codigo de confirmacao "
+                "(ex.: 'confirmar candidatura conf-xxxxxxxx')."
+            )
+        res = confirmar_candidatura(candidatura_id=cid, codigo_confirmacao=codigo, confirmado=True, db=banco)
+        return res["mensagem"]
+    except Exception as e:
+        return f"Candidatura nao enviada: {e}"
+
+
+def _fazer_carreira_cancelar_candidatura(candidatura_id: str = "") -> str:
+    try:
+        from .carreira import ArmazenamentoCarreira, cancelar_candidatura
+        banco = ArmazenamentoCarreira()
+        cid = candidatura_id
+        if not cid:
+            pend = banco.obter_ultima_candidatura_pendente()
+            if not pend:
+                return "Nenhuma candidatura pendente para cancelar."
+            cid = pend.id
+        cand = cancelar_candidatura(cid, db=banco)
+        return f"Candidatura {cand.id} para '{cand.vaga_titulo}' cancelada."
+    except Exception as e:
+        return f"Nao consegui cancelar a candidatura: {e}"
+
+
+def _fazer_carreira_listar_candidaturas() -> str:
+    try:
+        from .carreira import ArmazenamentoCarreira
+        banco = ArmazenamentoCarreira()
+        lista = banco.listar_candidaturas(limite=10)
+        if not lista:
+            return "Voce ainda nao tem candidaturas registradas."
+        resumo = "; ".join(f"{c.vaga_titulo} ({c.empresa}): {c.estado}" for c in lista[:5])
+        return f"Suas candidaturas ({len(lista)}): {resumo}."
+    except Exception as e:
+        return f"Nao consegui listar as candidaturas: {e}"
+
+
+def _fazer_carreira_trilha_melhoria() -> str:
+    try:
+        from .carreira import criar_trilha_melhoria_carreira
+        res = criar_trilha_melhoria_carreira()
+        return res["mensagem"]
+    except Exception as e:
+        return f"Nao consegui gerar a trilha de melhoria do curriculo: {e}"
 
 
 if __name__ == "__main__":

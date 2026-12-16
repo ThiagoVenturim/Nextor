@@ -208,6 +208,23 @@ NEXVOICE_IDIOMA_MEU = os.getenv("NEXTOR_NEXVOICE_IDIOMA_MEU", "pt-BR").strip()
 NEXVOICE_IDIOMA_OUTRO = os.getenv("NEXTOR_NEXVOICE_IDIOMA_OUTRO", "en-US").strip()
 NEXVOICE_LOCAL_ESTRITO = os.getenv("NEXTOR_NEXVOICE_LOCAL_ESTRITO", "true").strip().lower() not in ("0", "false", "nao")
 
+# Carreira: curriculo, busca de emprego, candidatura com confirmacao e trilha de melhoria (Issue #58)
+# Dados pessoais do CV ficam somente em diretorio local (~/.nextor) ou no .env, nunca no repositorio.
+CARREIRA_DIR = Path(os.getenv("NEXTOR_CARREIRA_DIR", "")).resolve() if os.getenv("NEXTOR_CARREIRA_DIR") else (Path.home() / ".nextor")
+CARREIRA_DB = Path(os.getenv("NEXTOR_CARREIRA_DB", "")).resolve() if os.getenv("NEXTOR_CARREIRA_DB") else (CARREIRA_DIR / "carreira.db")
+CARREIRA_CV_ARQUIVO = Path(os.getenv("NEXTOR_CARREIRA_CV_ARQUIVO", "")).resolve() if os.getenv("NEXTOR_CARREIRA_CV_ARQUIVO") else (CARREIRA_DIR / "curriculo.json")
+CARREIRA_CV_TITULO = os.getenv("NEXTOR_CARREIRA_CV_TITULO", "").strip()
+CARREIRA_CV_AREA = os.getenv("NEXTOR_CARREIRA_CV_AREA", "").strip()
+CARREIRA_CV_SENIORIDADE = os.getenv("NEXTOR_CARREIRA_CV_SENIORIDADE", "").strip()
+CARREIRA_CV_HABILIDADES = os.getenv("NEXTOR_CARREIRA_CV_HABILIDADES", "").strip()
+CARREIRA_VAGAS_API_URL = os.getenv("NEXTOR_CARREIRA_VAGAS_API_URL", "").strip()
+CARREIRA_VAGAS_API_TOKEN = os.getenv("NEXTOR_CARREIRA_VAGAS_API_TOKEN", "").strip()
+CARREIRA_FEEDS_VAGAS = os.getenv("NEXTOR_CARREIRA_FEEDS_VAGAS", "").strip()
+CARREIRA_GUPY_API_URL = os.getenv("NEXTOR_CARREIRA_GUPY_API_URL", "").strip()
+CARREIRA_GREENHOUSE_BOARD = os.getenv("NEXTOR_CARREIRA_GREENHOUSE_BOARD", "").strip()
+CARREIRA_LEVER_SITE = os.getenv("NEXTOR_CARREIRA_LEVER_SITE", "").strip()
+CARREIRA_CANDIDATURA_WEBHOOK_URL = os.getenv("NEXTOR_CARREIRA_CANDIDATURA_WEBHOOK_URL", "").strip()
+
 # Caminhos de dados (ficam na raiz, fora do git)
 ANOTACOES = RAIZ / "anotacoes.md"
 MP3 = RAIZ / "nextor_fala.mp3"

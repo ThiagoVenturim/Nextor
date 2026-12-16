@@ -35,6 +35,7 @@ SKILLS_CATALOGO: List[Dict[str, str]] = [
     {"id": "nexread", "nome": "NexRead", "descricao": "Traduzir, marcar e estudar artigos abertos pela pessoa"},
     {"id": "nexvoice", "nome": "NexVoice", "descricao": "Traducao de audio ao vivo com consentimento e legendas"},
     {"id": "nexlink", "nome": "NexLink", "descricao": "Protocolo comum de comunicacao com NexHub, NexCoder, NexDash e NexSupport"},
+    {"id": "carreira", "nome": "Carreira e curriculo", "descricao": "Curriculo versionado, melhorias ATS, busca de vagas, candidaturas com confirmacao e trilha de lacunas"},
 ]
 SKILLS_IDS = tuple(s["id"] for s in SKILLS_CATALOGO)
 
@@ -158,6 +159,7 @@ def obter_config_padrao() -> Dict[str, Any]:
             "pomodoro_fim": ["voz", "telegram"],
             "reuniao_lembrete": ["telegram"],
             "reuniao_inicio": ["telegram"],
+            "carreira_acompanhamento": ["telegram"],
         },
         "agenda": {
             "lembrete_minutos_antes": 10,

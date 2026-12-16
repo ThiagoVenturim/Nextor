@@ -780,6 +780,288 @@ def nexlink_enviar(
         return f"Erro ao chamar '{alvo}' via NexLink: {exc}"
 
 
+@ferramenta(
+    skill="carreira",
+    description=(
+        "Cadastra e versiona localmente o curriculo (CV) do usuario. "
+        "Dados pessoais ficam apenas no banco/arquivo local (~/.nextor), nunca no git ou em logs."
+    ),
+)
+def carreira_cadastrar_curriculo(
+    titulo_profissional: str,
+    resumo: str = "",
+    habilidades: str = "",
+    area: str = "",
+    senioridade: str = "pleno",
+    localizacao: str = "",
+    experiencias_json: str = "[]",
+    formacoes_json: str = "[]",
+    idiomas: str = "",
+    certificacoes: str = "",
+    links: str = "",
+    nome_completo: str = "",
+    contato_local: str = "",
+    rotulo_versao: str = "base",
+) -> str:
+    import json
+    from .carreira import cadastrar_curriculo
+
+    try:
+        exps = json.loads(experiencias_json) if experiencias_json.strip() else []
+    except Exception:
+        exps = []
+    try:
+        forms = json.loads(formacoes_json) if formacoes_json.strip() else []
+    except Exception:
+        forms = []
+
+    cv = cadastrar_curriculo(
+        titulo_profissional=titulo_profissional,
+        resumo=resumo,
+        habilidades=habilidades,
+        experiencias=exps if isinstance(exps, list) else [],
+        formacoes=forms if isinstance(forms, list) else [],
+        idiomas=idiomas,
+        certificacoes=certificacoes,
+        links=links,
+        area=area,
+        senioridade=senioridade,
+        localizacao=localizacao,
+        nome_completo=nome_completo,
+        contato_local=contato_local,
+        rotulo_versao=rotulo_versao,
+    )
+    return (
+        f"Curriculo salvo localmente (ID: {cv.id}, versao v{cv.versao_numero} '{cv.rotulo_versao}'): "
+        f"{cv.titulo_profissional} com {len(cv.habilidades)} habilidade(s) e {len(cv.experiencias)} experiencia(s)."
+    )
+
+
+@ferramenta(
+    skill="carreira",
+    description=(
+        "Analisa o curriculo e sugere melhorias de clareza, verbos de acao, resultados com numeros "
+        "e aderencia ATS (opcionalmente comparando com uma vaga especifica), sem expor dados pessoais."
+    ),
+)
+def carreira_sugerir_melhorias(curriculo_id: str = "", vaga_id: str = "", usar_ia: bool = False) -> str:
+    from .carreira import sugerir_melhorias_curriculo
+
+    try:
+        sug = sugerir_melhorias_curriculo(
+            curriculo=curriculo_id or None,
+            vaga=vaga_id or None,
+            usar_ia=usar_ia,
+        )
+    except ValueError as e:
+        return str(e)
+
+    partes = [
+        f"Pontuacao ATS: {sug.pontuacao_ats}/100 (CV: {sug.curriculo_id}).",
+        f"Verbos de acao: {sug.verbos_acao_sugeridos[0]}",
+        f"Metricas com numeros: {sug.sugestoes_resultados_numericos[0]}",
+    ]
+    if sug.sugestoes_clareza:
+        partes.append(f"Clareza: {sug.sugestoes_clareza[0]}")
+    if sug.palavras_chave_faltantes:
+        partes.append("Palavras-chave faltantes: " + ", ".join(sug.palavras_chave_faltantes[:6]) + ".")
+    return "\n".join(partes)
+
+
+@ferramenta(
+    skill="carreira",
+    description="Gera e salva uma nova versao ATS-friendly do curriculo adaptada para uma vaga especifica.",
+)
+def carreira_gerar_versao_vaga(vaga_id: str, curriculo_id: str = "") -> str:
+    from .carreira import gerar_versao_curriculo_para_vaga
+
+    try:
+        cv = gerar_versao_curriculo_para_vaga(vaga=vaga_id, curriculo_base=curriculo_id or None)
+    except ValueError as e:
+        return str(e)
+    return (
+        f"Versao adaptada gerada (ID: {cv.id}, v{cv.versao_numero} '{cv.rotulo_versao}') "
+        f"para {cv.vaga_alvo_titulo}. Habilidades priorizadas: {', '.join(cv.habilidades[:6])}."
+    )
+
+
+@ferramenta(
+    skill="carreira",
+    description=(
+        "Importa e salva localmente uma vaga de emprego (LinkedIn, Gupy, InfoJobs, Indeed, Catho, Greenhouse, Lever), "
+        "extraindo requisitos reais automaticamente."
+    ),
+)
+def carreira_importar_vaga(
+    titulo: str,
+    empresa: str,
+    plataforma: str = "outra",
+    area: str = "",
+    senioridade: str = "",
+    localizacao: str = "Remoto",
+    descricao: str = "",
+    requisitos: str = "",
+    diferenciais: str = "",
+    url: str = "",
+    permite_candidatura_api: bool = False,
+) -> str:
+    from .carreira import importar_vaga
+
+    vaga = importar_vaga(
+        titulo=titulo,
+        empresa=empresa,
+        plataforma=plataforma,
+        area=area,
+        senioridade=senioridade,
+        localizacao=localizacao,
+        descricao=descricao,
+        requisitos=requisitos,
+        diferenciais=diferenciais,
+        url=url,
+        permite_candidatura_api=permite_candidatura_api,
+    )
+    reqs_txt = ", ".join(vaga.requisitos[:6]) if vaga.requisitos else "nenhum extraido"
+    return (
+        f"Vaga salva (ID: {vaga.id}): '{vaga.titulo}' na {vaga.empresa} [{vaga.plataforma}]. "
+        f"Requisitos: {reqs_txt}."
+    )
+
+
+@ferramenta(
+    skill="carreira",
+    description=(
+        "Busca vagas de emprego por area, senioridade e local em fontes publicas/oficiais configuradas "
+        "e vagas salvas localmente, ordenando pela aderencia ao curriculo."
+    ),
+)
+def carreira_buscar_vagas(
+    area: str = "",
+    senioridade: str = "",
+    localizacao: str = "",
+    plataforma: str = "",
+    limite: int = 10,
+) -> str:
+    from .carreira import buscar_vagas
+
+    res = buscar_vagas(
+        area=area,
+        senioridade=senioridade,
+        localizacao=localizacao,
+        plataformas=plataforma or None,
+        limite=limite,
+    )
+    vagas = res.get("vagas") or []
+    linhas = []
+    if not vagas:
+        linhas.append("Nenhuma vaga encontrada para os filtros informados.")
+    else:
+        linhas.append(f"{len(vagas)} vaga(s) encontrada(s):")
+        for v in vagas:
+            pct = v["aderencia"]["aderencia_percentual"]
+            faltam = v["aderencia"]["requisitos_faltantes"]
+            lacuna_str = f" | Faltam: {', '.join(faltam[:3])}" if faltam else ""
+            linhas.append(
+                f"- [{v['id']}] {v['titulo']} - {v['empresa']} ({v['plataforma']}, {v['localizacao']}) "
+                f"| Aderencia: {pct}%{lacuna_str}"
+            )
+    for aviso in res.get("avisos_plataformas") or []:
+        linhas.append(f"Aviso: {aviso}")
+    return "\n".join(linhas)
+
+
+@ferramenta(
+    skill="carreira",
+    description=(
+        "Prepara uma candidatura para uma vaga que permita API/fluxo oficial SEM enviar nada. "
+        "Gera um codigo_confirmacao exclusivo e aguarda confirmacao humana explicita."
+    ),
+)
+def carreira_preparar_candidatura(
+    vaga_id: str,
+    curriculo_id: str = "",
+    carta_apresentacao: str = "",
+    gerar_versao_adaptada: bool = True,
+) -> str:
+    from .carreira import ErroConfirmacaoCandidatura, preparar_candidatura
+
+    try:
+        res = preparar_candidatura(
+            vaga=vaga_id,
+            curriculo=curriculo_id or None,
+            carta_apresentacao=carta_apresentacao,
+            gerar_versao_adaptada=gerar_versao_adaptada,
+        )
+    except (ErroConfirmacaoCandidatura, ValueError) as e:
+        return f"Nao foi possivel preparar a candidatura: {e}"
+    return res["mensagem"]
+
+
+@ferramenta(
+    skill="carreira",
+    description=(
+        "Confirma e registra/envia uma candidatura preparada. Exige confirmar=True e o codigo_confirmacao "
+        "exato fornecido na preparacao; cria tarefa de acompanhamento no painel GTD."
+    ),
+)
+def carreira_confirmar_candidatura(
+    candidatura_id: str,
+    codigo_confirmacao: str,
+    confirmar: bool = True,
+    notificar_canais: bool = False,
+) -> str:
+    from .carreira import ErroConfirmacaoCandidatura, confirmar_candidatura
+
+    try:
+        res = confirmar_candidatura(
+            candidatura_id=candidatura_id,
+            codigo_confirmacao=codigo_confirmacao,
+            confirmado=confirmar,
+            notificar_canais=notificar_canais,
+        )
+    except (ErroConfirmacaoCandidatura, ValueError) as e:
+        return f"Candidatura nao enviada: {e}"
+    return res["mensagem"]
+
+
+@ferramenta(
+    skill="carreira",
+    description="Lista as candidaturas registradas (pendentes de confirmacao, enviadas, em entrevista, etc.).",
+)
+def carreira_listar_candidaturas(estado: str = "") -> str:
+    from .carreira import ArmazenamentoCarreira
+
+    banco = ArmazenamentoCarreira()
+    lista = banco.listar_candidaturas(estado=estado or None)
+    if not lista:
+        return "Nenhuma candidatura registrada."
+    linhas = [f"Candidaturas ({len(lista)}):"]
+    for c in lista[:20]:
+        proto = f" | protocolo={c.protocolo_envio}" if c.protocolo_envio else ""
+        linhas.append(f"- [{c.id}] {c.vaga_titulo} ({c.empresa}) -> {c.estado}{proto}")
+    return "\n".join(linhas)
+
+
+@ferramenta(
+    skill="carreira",
+    description=(
+        "Identifica lacunas de habilidade entre o curriculo e as vagas de interesse e cria uma trilha "
+        "personalizada no Coach de Estudos com tarefas no painel GTD."
+    ),
+)
+def carreira_trilha_melhoria(
+    vagas_ids: str = "",
+    dias_semana: int = 5,
+    minutos_dia: int = 30,
+) -> str:
+    from .carreira import criar_trilha_melhoria_carreira
+
+    res = criar_trilha_melhoria_carreira(
+        vagas=vagas_ids or None,
+        ritmo={"dias_semana": dias_semana, "minutos_dia": minutos_dia},
+    )
+    return res["mensagem"]
+
+
 def main():
     construir_servidor().run(transport="stdio")
 

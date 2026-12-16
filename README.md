@@ -304,6 +304,12 @@ tema (claro ou escuro, com paletas azul, esmeralda, violeta ou ambar). Tokens e 
 ficam so no `.env`; canal sem variavel fica desligado e nada quebra. Passo a passo de cada
 canal em `docs/NOTIFICACOES.md`.
 
+## Carreira: curriculo, busca de vagas e trilha de melhoria
+
+O modulo `nextor/carreira/` guarda e versiona o curriculo apenas no disco local (`~/.nextor/carreira.db` e `~/.nextor/curriculo.json`), gera versoes adaptadas por vaga e sugere ajustes de clareza, verbos de acao, resultados quantificados com numeros e palavras-chave ATS sem enviar dados pessoais ao modelo de IA.
+
+A busca de vagas consulta APIs e feeds RSS/JSON publicos ou oficiais configurados no `.env` (respeitando `robots.txt` e termos de uso, sem contornar login ou CAPTCHA) e ordena os resultados pela aderencia ao curriculo. Toda candidatura exige confirmacao humana explicita em duas etapas (`preparar_candidatura` -> `confirmar_candidatura` com `codigo_confirmacao` unico), grava auditoria do que foi enviado e abre tarefa de acompanhamento em `@trabalho` no painel GTD. A partir das vagas de interesse, o modulo calcula as lacunas de habilidade e monta uma trilha no Coach de Estudos com tarefas `@estudo` no GTD. Detalhes das rotas `/carreira/*`, variaveis e ferramentas MCP em `docs/CARREIRA.md`.
+
 ## NexLink: protocolo comum com NexHub, NexCoder, NexDash e NexSupport
 
 O Nextor fala e escuta o protocolo **NexLink** (`nexlink/1` em `nextor/nexlink/`, rota HTTP
